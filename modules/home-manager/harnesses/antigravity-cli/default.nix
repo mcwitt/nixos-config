@@ -20,9 +20,7 @@ in
 
       settings = {
         agentMode = "auto";
-        # The terminal sandbox needs the Nix dynamic linker and the tools it
-        # loads. Home Manager's skill symlinks also resolve into the store.
-        permissions.allow = [ "read_file(${builtins.storeDir})" ];
+        permissions.allow = [ "read_file(*)" ];
         # Never spend separately purchased AI credits without an explicit opt-in.
         useG1Credits = false;
       };
