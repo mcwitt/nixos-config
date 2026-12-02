@@ -20,7 +20,17 @@ in
 
       settings = {
         agentMode = "auto";
-        permissions.allow = [ "read_file(*)" ];
+        permissions.allow = [
+          "read_file(*)"
+          # The terminal sandbox does not expose this under read_file(*);
+          # coreutils and nix-ld (venv Pythons) live here.
+          "read_file(/run/current-system)"
+          # GPU drivers (libcuda) for CUDA programs.
+          "read_file(/run/opengl-driver)"
+          # The sandbox mounts .git read-only and cannot read the signing key,
+          # and Auto mode prompts for every command that leaves the sandbox.
+          "command(git)"
+        ];
         # Never spend separately purchased AI credits without an explicit opt-in.
         useG1Credits = false;
       };
