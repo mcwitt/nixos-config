@@ -36,6 +36,10 @@ in
     ];
     harnesses.pi.extensions."bud-context.ts" = pkgs.replaceVars ./bud-context.ts { inherit bud; };
 
+    # The terminal sandbox hides tmux, so bud must leave it, and Auto mode
+    # prompts for every command that does.
+    programs.antigravity-cli.settings.permissions.allow = [ "command(bud)" ];
+
     # display-popup does not expand formats in its command; run-shell does.
     programs.tmux.extraConfig = ''
       bind S run-shell -b '${bud} pick #{q:client_name}'
