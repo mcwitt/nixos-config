@@ -34,6 +34,14 @@ in
         # Never spend separately purchased AI credits without an explicit opt-in.
         useG1Credits = false;
       };
+
+      # The system prompt says to try every command sandboxed first "unless
+      # mentioned otherwise"; without this, each git write runs twice.
+      context.GEMINI = ''
+        ## Git in the terminal sandbox
+
+        The terminal sandbox mounts `.git` read-only and cannot reach the commit signing key, so git commands that write to the repository always fail inside it. Run them with `BypassSandbox: true` on the first try: add, commit, switch, checkout, branch changes, merge, rebase, reset, stash, tag, fetch, pull, push, worktree. Run read-only git commands (status, diff, log, show) inside the sandbox.
+      '';
     };
 
     # home-manager release-26.05 still uses the former
