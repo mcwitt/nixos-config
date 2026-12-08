@@ -2,7 +2,7 @@
   description = "NixOS configuration";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
     asd-ste100 = {
       url = "github:danyuchn/asd-ste100-skill";
       flake = false;
@@ -13,7 +13,7 @@
     disko.inputs.nixpkgs.follows = "nixpkgs";
     emacs-overlay.url = "github:nix-community/emacs-overlay";
     flake-utils.url = "github:numtide/flake-utils";
-    home-manager.url = "github:nix-community/home-manager/release-26.05";
+    home-manager.url = "github:nix-community/home-manager/release-26.11";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     janestreet-agent-skills = {
       url = "github:janestreet/agent_skills";
@@ -22,13 +22,13 @@
     # Keep llm-agents on its tested nixpkgs-unstable pin for compatibility and
     # binary-cache reuse; our stable nixpkgs lacks helpers its packages require.
     llm-agents.url = "github:numtide/llm-agents.nix";
-    nix-darwin.url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
+    nix-darwin.url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
     nixos-hardware.url = "github:NixOS/nixos-hardware";
     nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi/main";
     nur.url = "github:nix-community/NUR";
     pre-commit-hooks.url = "github:cachix/pre-commit-hooks.nix";
-    stylix.url = "github:danth/stylix/release-26.05";
+    stylix.url = "github:danth/stylix/release-26.11";
     stylix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
