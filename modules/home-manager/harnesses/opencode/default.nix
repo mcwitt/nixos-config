@@ -26,10 +26,10 @@ in
           "${pkgs.worktrunk.src}/dev/opencode-plugin.ts"
           "${tmuxStatePlugin}"
         ];
-
       };
 
-      tui.theme = "system";
+      # OpenCode 2 reads terminal settings from cli.json, not tui.json.
+      cli.theme.name = "system";
     };
   };
 }
