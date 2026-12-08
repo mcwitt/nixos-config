@@ -58,9 +58,13 @@ in
         hooks = tmuxStateHooks;
       };
 
-      plugins = [ "${pkgs.worktrunk.src}" ];
+      # worktrunk's Claude Code plugin, from the package's own source. It
+      # also ships the worktrunk skill, namespaced as `worktrunk:worktrunk`,
+      # so the shared copy is left out here: Claude Code links plugins and
+      # skills into the same directory and requires unique names.
+      plugins.worktrunk = "${pkgs.worktrunk.src}/plugins/worktrunk";
 
-      inherit (cfg) skills;
+      skills = removeAttrs cfg.skills [ "worktrunk" ];
     };
 
     # Claude Code persists settings; the pinned Home Manager module still only
