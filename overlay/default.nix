@@ -47,21 +47,12 @@ in
 
   home-assistant = prev.home-assistant.override (old: {
     packageOverrides = lib.composeExtensions (old.packageOverrides or (_: _: { })) (
-      pyFinal: pyPrev:
+      pyFinal: _:
       let
         inherit (pyFinal) callPackage;
       in
       {
         magicattr = callPackage ../packages/development/python-modules/magicattr { };
-
-        gehomesdk = pyPrev.gehomesdk.overridePythonAttrs (oldAttrs: rec {
-          version = "2026.8.0";
-          src = oldAttrs.src.override {
-            inherit version;
-            hash = "sha256-4WGkodI608LmlHpzYfPIrexZBNAsImmj2B55+WJgq2E=";
-          };
-          dependencies = oldAttrs.dependencies ++ [ pyFinal.beautifulsoup4 ];
-        });
       }
     );
   });
