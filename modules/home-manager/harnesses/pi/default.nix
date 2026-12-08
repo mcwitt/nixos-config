@@ -249,6 +249,10 @@ in
           };
         };
 
+        # worktrunk's activity markers (🤖/💬 in `wt list`), as its Claude
+        # Code and OpenCode plugins provide; from the package's own source.
+        harnesses.pi.extensions."worktrunk.ts" = "${pkgs.worktrunk.src}/dev/pi-extension.ts";
+
         # Publish each session's state to tmux; see ./tmux-state.ts.
         harnesses.pi.extensions."tmux-state.ts" = pkgs.replaceVars ./tmux-state.ts {
           agentTmuxState = import ../tmux-state.nix { inherit config pkgs; };
