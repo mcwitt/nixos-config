@@ -12,23 +12,23 @@ let
   sources = {
     x86_64-linux = {
       platform = "linux/agy-acp-server-${version}-linux-x86_64";
-      hash = "sha256-NvNz6JSO3xcns5x9YrVyLWpEdL39crBK09be9XGAjJ8=";
+      hash = "sha256-md2GEkUIBQEWGde4RHzjdMKJ4AVJ2FV/NnkOHdYlaFI=";
     };
     aarch64-linux = {
       platform = "linux/agy-acp-server-${version}-linux-arm64";
-      hash = "sha256-HhhPQ5R3tUE46URABWsmp4wKgHWo/S/9pjfsMSZ8ZFk=";
+      hash = "sha256-5yngXvVO8HY+SJAAMkZrR/p8mTnN4lf5O6SUEKtXess=";
     };
     x86_64-darwin = {
       platform = "macos/agy-acp-server-${version}-darwin-x86_64";
-      hash = "sha256-hqlOM7JdSjj/MFJq2ERUaGCqntmGmEmNnofTDreUQm4=";
+      hash = "sha256-kq3bVYBXe1NW01SE1y0aET2cUxKtdmvLMEmDqo4/uwY=";
     };
     aarch64-darwin = {
       platform = "macos/agy-acp-server-${version}-darwin-arm64";
-      hash = "sha256-yC7LTvR2v8NcvlsnRc3d74c7mcn1vX/RHlyh/BZno/w=";
+      hash = "sha256-EjoW1cQKismeIPAaYraN2GD9lrHFKN+46qN8qHM9SEU=";
     };
   };
 
-  version = "1.5.0";
+  version = "1.5.2";
 
   source =
     sources.${stdenvNoCC.hostPlatform.system}
