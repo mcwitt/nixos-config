@@ -105,8 +105,8 @@ nix store prefetch-file --json --hash-type sha256 "https://files.pythonhosted.or
 
 ### Home-manager modules to adopt when upstreamed
 
-- **Shared agent skills** — track home-manager PR [#9247](https://github.com/nix-community/home-manager/pull/9247) (`agent-skills`: shared skills module for AI coding agents). When it lands, replace our shared-skills wiring (the `harnesses.skills` option in `modules/home-manager/harnesses/`, composed into each `programs.<harness>.skills`) with the upstream shared module. Check status: `gh pr view 9247 --repo nix-community/home-manager`.
-- **Writable harness settings** — Home Manager [#10000](https://github.com/nix-community/home-manager/pull/10000) added `programs.codex.mutableSettings` on master and closed [#9397](https://github.com/nix-community/home-manager/issues/9397). The pinned `release-26.05` branch still lacks this option. Keep the Codex writable-copy activation until the stable module supports it, then enable `mutableSettings` and remove the local activation and `home.file` override. The same stable-branch limitation requires the Claude Code and Antigravity writable-settings activations; Pi has no module in the pinned Home Manager. Codex and Claude Code reset their settings to the declarative baseline on activation; Antigravity and Pi preserve other runtime settings by merging. Check the actual pinned modules before removing these workarounds.
+- **Shared agent skills** — home-manager PR [#9247](https://github.com/nix-community/home-manager/pull/9247) (`agent-skills`, a shared skills module) was closed unmerged; release-26.11 has no shared module. Keep the `harnesses.skills` option in `modules/home-manager/harnesses/`: it feeds each harness's own `programs.<harness>.skills` (Claude Code, Codex, Antigravity, OpenCode). Claude Code leaves out `worktrunk`, which its worktrunk plugin ships. Pi's module has no skills option yet, so pi skills and extensions are still `home.file` links under `~/.pi/agent/`; track PR [#9838](https://github.com/nix-community/home-manager/pull/9838) (`pi-coding-agent: add skills option`) and move pi skills to it when it lands. Watch for a new shared-skills PR: `gh pr list --repo nix-community/home-manager --state all --search 'skills in:title'`.
+- **Writable harness settings** — Claude Code, Codex and pi use the release-26.11 `programs.<harness>.mutableSettings`: activation merges the declared keys into the writable file (`$dynamic * $static`), so keys the harness wrote at runtime persist, declared keys win, declared arrays replace saved ones, and a key removed from the configuration stays in the file until deleted by hand. Three local pieces remain. Codex: `codexHookTrust` merges the computed hook trust records into `config.toml` after Home Manager's merge, because they are computed from `programs.codex.settings.hooks` and cannot be set there. Pi: `piDropStorePackages` removes store-path packages before the merge, because upstream matches local packages by path and would keep a vendored package's former store path. Antigravity: the local `antigravityWritableSettings` activation stays instead of upstream `mutableSettings`, which would replace the grants saved by `/permissions` with the declared `permissions.allow`; the local merge keeps their union. Drop it if upstream gains a union merge for permission lists. OpenCode keeps immutable files; its upstream `mutableSettings` moves the declared layer to `OPENCODE_CONFIG` environment variables instead.
 
 ### bud harness adapters
 
@@ -137,17 +137,19 @@ grep -rn 'TODO\|FIXME\|HACK\|XXX' --include='*.nix' --include='*.el' .
 ### worktrunk + harness plugins
 
 `pkgs.worktrunk` provides the `wt` CLI, the Claude Code plugin
-(`${pkgs.worktrunk.src}` repo root), the shared `worktrunk` skill
-(`${pkgs.worktrunk.src}/skills/worktrunk`), and the OpenCode activity plugin
-(`${pkgs.worktrunk.src}/dev/opencode-plugin.ts`). All three integrations are
-sourced from the package's own `src`, so they cannot skew from the binary — bump
+(`${pkgs.worktrunk.src}/plugins/worktrunk`, which also ships the `worktrunk`
+and `wt-switch-create` skills), the shared `worktrunk` skill
+(`${pkgs.worktrunk.src}/skills/worktrunk`), the OpenCode activity plugin
+(`${pkgs.worktrunk.src}/dev/opencode-plugin.ts`) and the pi activity extension
+(`${pkgs.worktrunk.src}/dev/pi-extension.ts`). All integrations are sourced
+from the package's own `src`, so they cannot skew from the binary — bump
 them together by bumping nixpkgs.
 
 - Check the packaged version: `nix eval --raw 'nixpkgs#worktrunk.version'`.
-- On a major bump, re-verify the Claude plugin path: v0.50.0 keeps the plugin at
-  the repo root (`.claude-plugin/plugin.json`); newer `main` moved it under
-  `plugins/worktrunk/`. If `${pkgs.worktrunk.src}/.claude-plugin/plugin.json`
-  disappears, repoint the `plugins` entry in
+- On a major bump, re-verify the paths above. Since 0.83 the repository root
+  holds only a marketplace manifest (`.claude-plugin/marketplace.json`); the
+  plugin itself is `plugins/worktrunk/.claude-plugin/plugin.json`. If it
+  moves, repoint `plugins.worktrunk` in
   `modules/home-manager/harnesses/claude-code/default.nix`.
 - worktree path template and lifecycle hooks live in
   `modules/home-manager/profiles/base/worktrunk.nix` (read-only at
