@@ -69,11 +69,5 @@ in
       }
     );
 
-  home-assistant-custom-lovelace-modules = prev.home-assistant-custom-lovelace-modules // {
-    scheduler-card =
-      callPackage ../packages/servers/home-assistant/custom-lovelace-modules/scheduler-card
-        { };
-  };
-
   nerdifyFont = callPackage ./nerdify-font.nix { };
 }
