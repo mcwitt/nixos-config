@@ -23,8 +23,6 @@ in
 
   gitignores = callPackage ../packages/development/misc/gitignores.nix { };
 
-  pi-acp = callPackage ../packages/development/misc/pi-acp { };
-
   # Unreleased upstream master for OSC 8 hyperlink support (PR #1360), so
   # clickable links survive mosh sessions. Both ends need it: the server's
   # terminal emulator must keep the hyperlink state and the client must draw it.

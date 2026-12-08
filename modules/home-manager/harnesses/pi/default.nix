@@ -55,20 +55,10 @@ let
   needsWrapper = piCfg.envKeyFiles != { } || env != { } || piCfg.extraArgs != [ ];
   package = if needsWrapper then wrapped else piPkg;
 
-  # pi-acp spawns `pi --mode rpc` via a bare PATH lookup (see
-  # src/pi-rpc/command.ts in svkozak/pi-acp). Emacs launched from the GUI
-  # doesn't inherit `~/.nix-profile/bin` on exec-path, so the spawn fails
-  # with ENOENT and prompts silently go nowhere. Wrap the adapter to prepend
-  # the final pi binary's bin dir to PATH, so it resolves regardless of the
-  # Emacs process environment.
-  acpPackage = pkgs.symlinkJoin {
-    name = "pi-acp-wrapped";
-    paths = [ pkgs.pi-acp ];
-    nativeBuildInputs = [ pkgs.makeWrapper ];
-    postBuild = ''
-      wrapProgram $out/bin/pi-acp --prefix PATH : ${lib.makeBinPath [ package ]}
-    '';
-  };
+  # nixpkgs' pi-acp bakes in the absolute path of the pi it is built against,
+  # so it finds pi even when launched from a GUI Emacs whose PATH lacks the
+  # profile. Build it against the final (possibly wrapped) pi.
+  acpPackage = pkgs.pi-acp.override { pi-coding-agent = package; };
 
 in
 {
@@ -181,9 +171,8 @@ in
       type = lib.types.package;
       readOnly = true;
       description = ''
-        `pkgs.pi-acp` wrapped to find {option}`finalPackage` on its `PATH`,
-        so the adapter can spawn `pi --mode rpc` without relying on the
-        user-level profile being on Emacs's `exec-path`.
+        `pkgs.pi-acp` built against {option}`finalPackage`, so the adapter
+        spawns that `pi` whatever is on Emacs's `exec-path`.
       '';
     };
   };
