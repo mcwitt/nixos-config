@@ -94,7 +94,13 @@ in
     programs.mcp = {
       enable = true;
       servers.playwright = {
-        command = lib.getExe pkgs.playwright-mcp;
+        # nixpkgs' wrapper forces an in-memory profile (PLAYWRIGHT_MCP_ISOLATED)
+        # unless PLAYWRIGHT_MCP_USER_DATA_DIR names one shared directory, which
+        # concurrent sessions cannot open at once. Run the wrapped program
+        # directly to keep Playwright's persistent per-project profiles, so
+        # logins survive. Both platforms name the browser explicitly below,
+        # so the wrapper's browser settings are not needed.
+        command = "${pkgs.playwright-mcp}/bin/.playwright-mcp-wrapped";
         args = [
           "--browser=chrome"
           "--headless"
