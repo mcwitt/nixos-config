@@ -49,6 +49,19 @@ in
     # the grants that /permissions saves; the activation below keeps them.
     home.file.${settingsFile}.enable = lib.mkForce false;
 
+    # Each skill used to be one directory link; the upstream skills option
+    # links file by file at the same paths. Home Manager cannot replace a
+    # directory link with a directory, and would try to write through the old
+    # link into the store. Remove the stale links first. Drop this once every
+    # host has activated a generation that includes it.
+    home.activation.antigravitySkillDirectoryLinks = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+      for link in "${config.home.homeDirectory}"/.gemini/antigravity-cli/skills/*; do
+        if [ -L "$link" ] && [ -d "$link" ]; then
+          run rm $VERBOSE_ARG "$link"
+        fi
+      done
+    '';
+
     # Antigravity persists changes made through /config to settings.json. Merge
     # the declarative keys into a writable copy so those runtime preferences
     # survive subsequent home-manager activations.
