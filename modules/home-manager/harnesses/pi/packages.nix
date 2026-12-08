@@ -28,15 +28,15 @@ in
       src = fetchFromGitHub {
         owner = "czottmann";
         repo = "pi-automode";
-        tag = "v1.17.0";
-        hash = "sha256-hC5y4ReFLsRgUWxiuGVcGsEp8akmLVDrNQ1jxF2F+uE=";
+        tag = "v1.18.0";
+        hash = "sha256-yVR5c+hH4VHDXK9cqzzl80akllFwET+nS2qEiI4rT/g=";
       };
       unbash = fetchurl {
         url = "https://registry.npmjs.org/unbash/-/unbash-4.0.10.tgz";
         hash = "sha512-b7zoBQvpWp0vuN5q2vK2RRBR2SvuruQAs50DApdDveBSn3eSYd84IaHodFqQIMlvY9K2VnyBUEXgwOBuGU9GBg==";
       };
     in
-    runCommand "pi-automode-1.17.0" { } ''
+    runCommand "pi-automode-1.18.0" { } ''
       cp -r ${src} $out
       chmod -R u+w $out
       mkdir -p $out/node_modules/unbash
