@@ -6,7 +6,6 @@
 }:
 let
   cfg = config.harnesses;
-  settingsFile = "${config.programs.claude-code.configDir}/settings.json";
   statuslineScript = import ./statusline.nix { inherit config pkgs; };
   tmuxStateHooks = import ./tmux-state.nix { inherit config pkgs; };
 in
@@ -20,6 +19,10 @@ in
     programs.claude-code = {
       enable = true;
       enableMcpIntegration = true;
+
+      # Claude Code writes its own preferences to settings.json. Activation
+      # merges the declared keys into the writable file; other keys persist.
+      mutableSettings = true;
 
       settings = {
         effortLevel = "high";
@@ -67,17 +70,5 @@ in
       skills = removeAttrs cfg.skills [ "worktrunk" ];
     };
 
-    # Claude Code persists settings; the pinned Home Manager module still only
-    # provides a read-only settings.json, with no mutable settings option.
-    home.file.${settingsFile}.enable = lib.mkForce false;
-
-    home.activation.claudeCodeWritableSettings =
-      let
-        target = "${config.home.homeDirectory}/${config.home.file.${settingsFile}.target}";
-      in
-      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        run rm -f "${target}"
-        run install -D -m600 ${config.home.file.${settingsFile}.source} "${target}"
-      '';
   };
 }
