@@ -16,22 +16,15 @@ let
 
   piPackages = import ./packages.nix { inherit pkgs; };
 
-  # Settings the declarative config owns, merged into the writable
-  # settings.json by the activation below. Store-path packages are replaced on
-  # each switch; packages added with `pi install` are kept.
-  managedSettings = piCfg.settings // {
-    packages = map toString piCfg.packages;
-  };
-
   env =
     piCfg.env
     // lib.optionalAttrs (piCfg.autoMode != { }) {
       PI_AUTOMODE_SETTINGS_JSON = builtins.toJSON piCfg.autoMode;
     };
 
-  # The pinned home-manager has no pi module, so we wire it by
-  # hand: install the package, optionally wrapped to export provider API keys
-  # from files at runtime and to pin a default provider/model.
+  # The package for programs.pi-coding-agent, optionally wrapped to export
+  # provider API keys from files at runtime and to pin a default
+  # provider/model.
   wrapped = pkgs.symlinkJoin {
     name = "pi-${piPkg.version}";
     inherit (piPkg) version;
@@ -78,7 +71,18 @@ let
 
 in
 {
-  imports = [ ./theme.nix ];
+  imports = [
+    ./theme.nix
+    # Kept as aliases so that other modules can keep setting them.
+    (lib.mkAliasOptionModule
+      [ "harnesses" "pi" "settings" ]
+      [ "programs" "pi-coding-agent" "settings" ]
+    )
+    (lib.mkAliasOptionModule
+      [ "harnesses" "pi" "modelsJson" ]
+      [ "programs" "pi-coding-agent" "models" ]
+    )
+  ];
 
   options.harnesses.pi = {
     envKeyFiles = lib.mkOption {
@@ -101,20 +105,6 @@ in
       description = ''
         Environment variables the pi wrapper sets, for values that are not
         secret. Use {option}`envKeyFiles` for secrets.
-      '';
-    };
-
-    settings = lib.mkOption {
-      type = jsonFormat.type;
-      default = { };
-      example = {
-        defaultThinkingLevel = "high";
-      };
-      description = ''
-        Settings merged into `~/.pi/agent/settings.json` on activation. pi
-        rewrites that file at runtime (`/settings`, `/model`, `pi install`), so
-        it stays writable: these keys are reset to the declared values on each
-        switch, and every other key is kept.
       '';
     };
 
@@ -155,19 +145,6 @@ in
         Flags appended to every `pi` invocation via the wrapper, e.g. to pin a
         default provider/model so the first launch lands on a configured model
         rather than pi's built-in default (which may have no key).
-      '';
-    };
-
-    modelsJson = lib.mkOption {
-      type = jsonFormat.type;
-      default = { };
-      description = ''
-        Contents of `~/.pi/agent/models.json` (custom providers/models). When
-        non-empty it is written declaratively; pi reloads it when you open
-        `/model`. Use to surface provider slugs pi does not ship built-in. pi
-        only reads this file (it persists credentials to auth.json instead), so
-        a read-only nix-store symlink is safe. Definitions from separate modules
-        merge recursively, so each provider can be declared where it is wired.
       '';
     };
 
@@ -213,7 +190,17 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        home.packages = [ package ];
+        programs.pi-coding-agent = {
+          enable = true;
+          inherit package;
+
+          # pi rewrites settings.json at runtime (/settings, /model,
+          # `pi install`). Activation merges the declared keys into the
+          # writable file; other keys and packages persist.
+          mutableSettings = true;
+          settings.packages = map toString piCfg.packages;
+        };
+
         harnesses.pi.finalPackage = package;
         harnesses.pi.acpPackage = acpPackage;
 
@@ -267,8 +254,9 @@ in
           agentTmuxState = import ../tmux-state.nix { inherit config pkgs; };
         };
 
-        # pi has no skills option either; it discovers skills by scanning
-        # ~/.pi/agent/skills for SKILL.md at startup.
+        # programs.pi-coding-agent has no skills option yet (Home Manager
+        # PR #9838); pi discovers skills by scanning ~/.pi/agent/skills for
+        # SKILL.md at startup.
         home.file =
           lib.mapAttrs' (
             name: source: lib.nameValuePair ".pi/agent/skills/${name}" { inherit source; }
@@ -277,36 +265,30 @@ in
             name: source: lib.nameValuePair ".pi/agent/extensions/${name}" { inherit source; }
           ) piCfg.extensions;
 
-        # The pinned home-manager has no pi module, and pi rewrites
-        # settings.json at runtime, so merge the declared settings into a
-        # writable file rather than linking it from the store.
-        home.activation.piSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-          PI_SETTINGS="${config.home.homeDirectory}/.pi/agent/settings.json"
-          run mkdir -p "$(dirname "$PI_SETTINGS")"
-          if [ -e "$PI_SETTINGS" ]; then
-            _pi_current="$PI_SETTINGS"
-          else
-            _pi_current=${pkgs.writeText "empty.json" "{}"}
-          fi
-          _pi_settings="$(${lib.getExe pkgs.jq} \
-            --slurpfile managed ${jsonFormat.generate "pi-managed-settings.json" managedSettings} '
-              $managed[0] as $m
-              | (. * ($m | del(.packages)))
-              | .packages = (
-                  [(.packages // [])[]
-                    | select(((if type == "object" then .source else . end) // "")
-                        | startswith("/nix/store/") | not)]
-                  + $m.packages)
-            ' "$_pi_current")"
-          _pi_tmp="$(${lib.getExe' pkgs.coreutils "mktemp"})"
-          printf '%s\n' "$_pi_settings" > "$_pi_tmp"
-          run install -m644 "$_pi_tmp" "$PI_SETTINGS"
-          rm -f "$_pi_tmp"
-        '';
+        # Home Manager matches a local package by its path, so a vendored
+        # package's former store path would stay beside its new one. Drop
+        # every store-path package before Home Manager merges the declared
+        # ones in; packages added with `pi install` are kept.
+        home.activation.piDropStorePackages =
+          lib.hm.dag.entryBetween [ "piCodingAgentMutableSettings" ] [ "linkGeneration" ]
+            (
+              lib.hm.generators.mkImpureConfigMerger {
+                inherit pkgs;
+                format = "json";
+                empty = "{}";
+                path = "${config.programs.pi-coding-agent.configDir}/settings.json";
+                staticSettings = pkgs.writeText "empty.json" "{}";
+                jqOperation = ''
+                  if $dynamic | has("packages") then
+                    $dynamic | .packages |= map(select(
+                      ((if type == "object" then .source else . end) // "")
+                      | startswith("/nix/store/") | not))
+                  else $dynamic end
+                '';
+                mode = "600";
+              }
+            );
       }
-      (lib.mkIf (piCfg.modelsJson != { }) {
-        home.file.".pi/agent/models.json".source = jsonFormat.generate "pi-models.json" piCfg.modelsJson;
-      })
     ]
   );
 }

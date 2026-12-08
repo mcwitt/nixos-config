@@ -67,10 +67,7 @@ in
       source = (pkgs.formats.json { }).generate "antigravity-agent-identity-hooks.json" antigravityHooks;
     };
 
-    # Pi is installed by the harness bundle; it has no Home Manager program option.
-    home.file.".pi/agent/AGENTS.md" = lib.mkIf (config.harnesses.enable or false) {
-      text = instructions;
-    };
+    programs.pi-coding-agent.context = instructions;
     harnesses.pi.extensions = lib.mkIf (config.harnesses.enable or false) {
       "agent-gh-guard.ts" = pkgs.replaceVars ./guard.ts { guard = lib.getExe guard; };
     };
