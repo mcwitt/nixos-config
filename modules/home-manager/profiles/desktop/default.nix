@@ -25,7 +25,7 @@ in
 
           # nixpkgs ghostty is Linux-only; darwin installs the app via Homebrew
           # (see nixos-config-private), so write config only.
-          package = lib.mkIf pkgs.stdenv.isDarwin null;
+          package = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin null;
 
           settings = {
             window-show-tab-bar = "auto";
@@ -37,10 +37,10 @@ in
             window-padding-y = 8;
             mouse-scroll-multiplier = "discrete:0.75";
           }
-          // lib.optionalAttrs pkgs.stdenv.isLinux {
+          // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
             window-decoration = "none";
           }
-          // lib.optionalAttrs pkgs.stdenv.isDarwin {
+          // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
             command = "${lib.getExe config.programs.fish.package} -l"; # macOS defaults to zsh
             # stylix scales the terminal font by 4/3 on darwin, rendering larger
             # than every other app; pin to the unscaled size.
@@ -51,7 +51,7 @@ in
         stylix.enable = true;
       }
 
-      (lib.mkIf pkgs.stdenv.isLinux {
+      (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
         home.packages = [
           pkgs.pavucontrol
           pkgs.xclip

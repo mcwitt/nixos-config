@@ -16,7 +16,7 @@ in
     ${pkgs.autorandr}/bin/autorandr --change --default default || true
   '';
 
-  programs.rofi.extraConfig.dpi = dpi;
+  programs.rofi.settings.dpi = dpi;
 
   programs.spotify.package = pkgs.spotify.override { deviceScaleFactor = 2.0; };
 

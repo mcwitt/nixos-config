@@ -5,7 +5,7 @@
   ...
 }:
 {
-  config = lib.mkIf (config.profiles.desktop.enable && pkgs.stdenv.isLinux) {
+  config = lib.mkIf (config.profiles.desktop.enable && pkgs.stdenv.hostPlatform.isLinux) {
 
     programs.rofi = {
       enable = true;
@@ -15,7 +15,7 @@
         rofi-emoji
       ];
 
-      terminal = "${pkgs.ghostty}/bin/ghostty";
+      settings.terminal = "${pkgs.ghostty}/bin/ghostty";
 
       theme =
         let

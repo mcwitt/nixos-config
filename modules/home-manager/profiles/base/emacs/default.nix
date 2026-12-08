@@ -33,7 +33,7 @@
 
     programs.emacs = {
       enable = true;
-      package = if pkgs.stdenv.isDarwin then pkgs.emacs-macport else pkgs.emacs-unstable;
+      package = if pkgs.stdenv.hostPlatform.isDarwin then pkgs.emacs-macport else pkgs.emacs-unstable;
     };
 
     programs.emacs.init = {
@@ -56,7 +56,7 @@
         (setopt custom-file "~/.emacs.d/custom.el")
         (load custom-file 'noerror)
       ''
-      + lib.optionalString pkgs.stdenv.isDarwin ''
+      + lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
         (setopt mac-command-modifier 'super
                 mac-option-modifier 'meta
                 mac-right-option-modifier nil)
@@ -83,7 +83,7 @@
       '';
     };
 
-    launchd.agents.emacs = lib.mkIf pkgs.stdenv.isDarwin {
+    launchd.agents.emacs = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
       enable = true;
       config = {
         ProgramArguments = [
@@ -102,7 +102,7 @@
     programs.emacs.init.usePackage = {
 
       server = {
-        enable = pkgs.stdenv.isDarwin;
+        enable = pkgs.stdenv.hostPlatform.isDarwin;
         config = ''
           (unless (server-running-p)
             (server-start))

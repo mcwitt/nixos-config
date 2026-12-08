@@ -101,7 +101,7 @@ in
         ]
         # chromium is not available on darwin; let playwright resolve its own
         # browser there rather than pinning the nixpkgs build.
-        ++ lib.optionals pkgs.stdenv.isLinux [
+        ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
           "--executable-path=${lib.getExe pkgs.chromium}"
         ];
       };

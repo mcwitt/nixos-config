@@ -9,7 +9,7 @@ in
 
     programs.spotify.package = pkgs.spotify.override { deviceScaleFactor = 1.8; };
 
-    programs.rofi.extraConfig.dpi = dpi;
+    programs.rofi.settings.dpi = dpi;
 
     services.polybar = {
       settings = {

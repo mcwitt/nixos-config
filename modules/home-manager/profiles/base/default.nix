@@ -132,13 +132,15 @@ in
           {
             enable = true;
             # Only Ctrl-T uses this; Alt-C and Ctrl-R keep their defaults.
-            fileWidgetCommand = "${fd} --type f --hidden --exclude .git";
-            fileWidgetOptions = [
-              "--preview '${bat} --color=always --style=numbers --line-range=:200 {}'"
-              # Preview on the right; below the list in terminals under 100 columns.
-              "--preview-window 'right,60%,border-left,<100(down,50%,border-top)'"
-              "--bind 'ctrl-/:change-preview-window(down|hidden|)'"
-            ];
+            fileWidget = {
+              command = "${fd} --type f --hidden --exclude .git";
+              options = [
+                "--preview '${bat} --color=always --style=numbers --line-range=:200 {}'"
+                # Preview on the right; below the list in terminals under 100 columns.
+                "--preview-window 'right,60%,border-left,<100(down,50%,border-top)'"
+                "--bind 'ctrl-/:change-preview-window(down|hidden|)'"
+              ];
+            };
           };
 
         programs.gh.enable = true;
@@ -196,7 +198,10 @@ in
 
         programs.ncdu.enable = true;
 
-        programs.nushell.enable = true;
+        programs.nushell = {
+          enable = true;
+          loadSessionVariables = true;
+        };
 
         programs.nix-index.enable = true;
 
@@ -235,7 +240,7 @@ in
         };
 
       }
-      (lib.mkIf pkgs.stdenv.isLinux {
+      (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
         fonts.fontconfig.enable = true;
 
         home.shellAliases.open = "${pkgs.xdg-utils}/bin/xdg-open";
