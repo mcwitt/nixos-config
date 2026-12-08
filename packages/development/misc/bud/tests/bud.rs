@@ -310,6 +310,7 @@ fn adapters_build_each_harness_command() {
     env.wait_for(|| env.log("oc2", "typed").contains("/review do it"));
 
     assert!(err(&launch("oc3", "opencode", &["--effort", "high"])).contains("no effort setting"));
+    assert!(err(&launch("oc4", "opencode", &["--model", "m1"])).contains("takes no model"));
     assert!(err(&launch("zz", "nope", &[])).contains("unknown harness"));
 }
 

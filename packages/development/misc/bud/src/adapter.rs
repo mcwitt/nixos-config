@@ -1,7 +1,7 @@
 //! What bud knows about each agent harness. Nothing else in bud, and nothing
 //! in the skill, names a harness flag. Flags checked against `--help` of
-//! Claude Code 2.1.316, Codex 0.166.0, pi 1.4.0, OpenCode 1.15.10 and
-//! Antigravity 1.4.12.
+//! Claude Code 2.1.337, Codex 0.174.0, pi 1.8.0, OpenCode 2.3.0 and
+//! Antigravity 1.5.25.
 
 use crate::record::Record;
 use anyhow::{bail, Result};
@@ -79,7 +79,12 @@ impl Adapter {
     fn model_effort(&self, rec: &Record) -> Result<Vec<String>> {
         let mut v = Vec::new();
         if let Some(m) = &rec.model {
-            let flag = if matches!(self.name, "codex" | "opencode") { "-m" } else { "--model" };
+            // OpenCode 2's interactive client lost its model flag; the model
+            // comes from its configuration.
+            if self.name == "opencode" {
+                bail!("opencode takes no model at launch; set it in OpenCode's configuration");
+            }
+            let flag = if self.name == "codex" { "-m" } else { "--model" };
             v.extend([flag.to_string(), m.clone()]);
         }
         if let Some(e) = &rec.effort {
