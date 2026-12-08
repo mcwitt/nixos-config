@@ -44,8 +44,9 @@ pub fn worktree(repo: &str, branch: &str, base: Option<&str>) -> Result<String> 
         bail!("wt switch {branch} failed:\n{}", String::from_utf8_lossy(&out.stderr).trim());
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
-    let last = stdout.trim().lines().last().unwrap_or("{}");
-    let info: serde_json::Value = serde_json::from_str(last).context("parsing wt output")?;
+    // worktrunk 0.50 printed the object on one line; later versions pretty-print it.
+    let json = stdout.find('{').map_or("{}", |i| &stdout[i..]);
+    let info: serde_json::Value = serde_json::from_str(json.trim()).context("parsing wt output")?;
     let path = info["path"].as_str().context("wt output has no path")?.to_string();
     println!(
         "worktree {path} ({}, branch {})",
