@@ -101,17 +101,11 @@ let
     exec ${codex} "$@"
   '';
 
-  # The generated config plus the hook trust records, which cannot live in
-  # programs.codex.settings because they are computed from it.
-  configSource = pkgs.runCommand "codex-config.toml" { } ''
-    cat ${config.home.file.${configFile}.source} > $out
-    echo >> $out
-    cat ${
-      (pkgs.formats.toml { }).generate "codex-hook-trust" {
-        hooks.state = hookStates config.programs.codex.settings.hooks;
-      }
-    } >> $out
-  '';
+  # The hook trust records, which cannot live in programs.codex.settings
+  # because they are computed from it.
+  hookTrustFile = (pkgs.formats.toml { }).generate "codex-hook-trust.toml" {
+    hooks.state = hookStates config.programs.codex.settings.hooks;
+  };
 in
 {
   options.harnesses.codex.envKeyFiles = lib.mkOption {
@@ -132,6 +126,11 @@ in
     programs.codex = {
       enable = true;
       enableMcpIntegration = true;
+
+      # Codex writes to config.toml at runtime (trusted projects, /model,
+      # hook reviews). Activation merges the declared keys into the writable
+      # file; other keys persist.
+      mutableSettings = true;
 
       settings = {
         model_reasoning_effort = "high";
@@ -177,16 +176,18 @@ in
       meta.mainProgram = "codex";
     };
 
-    # release-26.05 still needs a writable config because Codex persists to it.
-    # Replace this with programs.codex.mutableSettings = true when adopting
-    # a Home Manager release containing the master-only fix from PR #10000:
-    # https://github.com/nix-community/home-manager/pull/10000
-    home.file.${configFile}.enable = lib.mkForce false;
-
-    home.activation.codexWritableConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run rm -f "${config.home.homeDirectory}/${configFile}"
-      run install -D -m600 ${configSource} \
-        "${config.home.homeDirectory}/${configFile}"
-    '';
+    # Merge the hook trust records into the writable config after Home
+    # Manager has merged the declared settings into it.
+    home.activation.codexHookTrust = lib.hm.dag.entryAfter [ "codexMutableSettings" ] (
+      lib.hm.generators.mkImpureConfigMerger {
+        inherit pkgs;
+        format = "toml";
+        empty = "{}";
+        jqOperation = "$dynamic * $static";
+        path = "${config.home.homeDirectory}/${configFile}";
+        staticSettings = hookTrustFile;
+        mode = "600";
+      }
+    );
   };
 }
