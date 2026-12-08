@@ -28,6 +28,7 @@ let
   wrapped = pkgs.symlinkJoin {
     name = "pi-${piPkg.version}";
     inherit (piPkg) version;
+    meta.mainProgram = "pi";
     paths = [ piPkg ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = ''
