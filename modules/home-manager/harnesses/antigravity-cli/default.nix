@@ -17,6 +17,7 @@ in
         package = pkgs.llm-agents.antigravity-cli;
       };
       enableMcpIntegration = true;
+      inherit (cfg) skills;
 
       settings = {
         agentMode = "auto";
@@ -44,21 +45,9 @@ in
       '';
     };
 
-    # home-manager release-26.05 still uses the former
-    # ~/.gemini/config/skills path. Current Antigravity CLI releases discover
-    # their global skills here; this can move back to the upstream `skills`
-    # option once an equivalent fix to home-manager commit 34dd288e reaches the
-    # release branch.
-    home.file =
-      lib.mapAttrs' (
-        name: source:
-        lib.nameValuePair ".gemini/antigravity-cli/skills/${name}" {
-          inherit source;
-        }
-      ) cfg.skills
-      // {
-        ${settingsFile}.enable = lib.mkForce false;
-      };
+    # Upstream mutableSettings replaces declared arrays, which would drop
+    # the grants that /permissions saves; the activation below keeps them.
+    home.file.${settingsFile}.enable = lib.mkForce false;
 
     # Antigravity persists changes made through /config to settings.json. Merge
     # the declarative keys into a writable copy so those runtime preferences
