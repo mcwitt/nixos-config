@@ -6,13 +6,21 @@
 }:
 let
   cfg = config.profiles.agent-identity;
-  instructions = builtins.readFile ./instructions.md;
+  profilesDir = "${config.xdg.configHome}/s6-env";
+  instructions = lib.replaceStrings [ "@profilesDir@" ] [ profilesDir ] (
+    builtins.readFile ./instructions.md
+  );
+  unsetVar = pkgs.writeText "unset-env-var" "";
+  # gh tries the OS keyring after its environment. A non-credential in the
+  # lower-priority slot prevents fallback if s6 unsets an empty GH_TOKEN.
+  deniedToken = pkgs.writeText "github-auth-disabled" "disabled";
   guard = pkgs.writeShellApplication {
     name = "agent-gh-guard";
     runtimeInputs = [
       pkgs.jq
       pkgs.shfmt
     ];
+    runtimeEnv.profilesDir = profilesDir;
     text = builtins.readFile ./guard.sh;
   };
   hooks.PreToolUse = [
@@ -40,18 +48,33 @@ let
 in
 {
   options.profiles.agent-identity = {
-    enable = lib.mkEnableOption "agent GitHub identity commands and instructions";
+    enable = lib.mkEnableOption "per-command GitHub identities for agent sessions";
+    tokenFile = lib.mkOption {
+      type = lib.types.str;
+      default = "${config.xdg.configHome}/agent-identity/github-token";
+      description = "Absolute runtime path of the agent's GitHub.com token.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
     home.packages = [
-      (pkgs.writeShellApplication {
-        name = "personal-gh";
-        text = ''
-          exec ${lib.getExe pkgs.gh} "$@"
-        '';
-      })
+      pkgs.s6
+      pkgs.gh
     ];
+    xdg.configFile."s6-env/github-agent".source = pkgs.linkFarm "github-agent-env" {
+      GH_TOKEN = cfg.tokenFile;
+      GITHUB_TOKEN = deniedToken;
+      GH_ENTERPRISE_TOKEN = unsetVar;
+      GITHUB_ENTERPRISE_TOKEN = deniedToken;
+      GH_CONFIG_DIR = pkgs.writeText "github-agent-config-dir" "${config.xdg.configHome}/agent-identity/gh";
+    };
+    xdg.configFile."s6-env/github-personal".source = pkgs.linkFarm "github-personal-env" {
+      GH_TOKEN = unsetVar;
+      GITHUB_TOKEN = unsetVar;
+      GH_ENTERPRISE_TOKEN = unsetVar;
+      GITHUB_ENTERPRISE_TOKEN = unsetVar;
+      GH_CONFIG_DIR = pkgs.writeText "github-personal-config-dir" "${config.xdg.configHome}/gh";
+    };
 
     programs.antigravity-cli.context.GEMINI = instructions;
     programs.claude-code = {

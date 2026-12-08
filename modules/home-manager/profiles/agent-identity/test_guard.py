@@ -1,11 +1,13 @@
 """Behavioral tests for the PreToolUse hook; no commands are executed."""
 
 import json
+import os
 import subprocess
 import sys
 import unittest
 
 GUARD = sys.argv.pop(1)
+ENV = {**os.environ, "HOME": "/test-home", "profilesDir": "/test-home/.config/s6-env"}
 
 
 class GuardTests(unittest.TestCase):
@@ -17,11 +19,12 @@ class GuardTests(unittest.TestCase):
                     input=json.dumps({"tool_input": {"command": command}}),
                     text=True,
                     capture_output=True,
+                    env=ENV,
                     check=False,
                 )
                 self.assertEqual(result.returncode, expected, result.stderr)
                 if expected == 2:
-                    self.assertIn("Use agent-gh", result.stderr)
+                    self.assertIn("Use s6-envdir", result.stderr)
 
     def check_antigravity_commands(self, commands, expected):
         for command in commands:
@@ -36,13 +39,14 @@ class GuardTests(unittest.TestCase):
                     }),
                     text=True,
                     capture_output=True,
+                    env=ENV,
                     check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 output = json.loads(result.stdout)
                 self.assertEqual(output["decision"], expected)
                 if expected == "deny":
-                    self.assertIn("Use agent-gh", output["reason"])
+                    self.assertIn("Use s6-envdir", output["reason"])
 
     def test_blocks_github_commands(self):
         self.check_commands([
@@ -60,10 +64,23 @@ class GuardTests(unittest.TestCase):
             "gh pr create", "/usr/bin/gh api user", "true && gh pr list",
         ], "deny")
 
-    def test_allows_wrappers_and_noncommands(self):
+    def test_blocks_unscoped_profiles(self):
         commands = [
-            "agent-gh pr create", "personal-gh pr create",
-            "command agent-gh api user", "/some/path/personal-gh api user",
+            "s6-envdir ~/.config/s6-env/wandb gh api user",
+            "s6-envdir /tmp/github-personal gh api user",
+            "s6-envdir '~/.config/s6-env/github-agent' gh api user",
+            "s6-envdir -I ~/.config/s6-env/github-agent gh api user",
+            "s6-envdir -I ~/.config/s6-env/github-agent python3 branch_cleanup.py plan",
+            's6-envdir "$unknown" gh api user',
+        ]
+        self.check_commands(commands, 2)
+        self.check_antigravity_commands(commands, "deny")
+
+    def test_allows_profiles_and_noncommands(self):
+        commands = [
+            "s6-envdir ~/.config/s6-env/github-agent gh pr view 123",
+            "command s6-envdir /test-home/.config/s6-env/github-personal gh api user",
+            "s6-envdir ~/.config/s6-env/github-agent python3 branch_cleanup.py plan",
             "echo gh", "rg gh README.md", "echo 'text; gh api user'",
             '# gh api user\necho ok', "cat <<'EOF'\ngh api user\nEOF",
             "echo '$(gh api user)'", "git status", "", "command -v gh",
