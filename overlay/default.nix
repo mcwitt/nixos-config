@@ -19,15 +19,6 @@ in
 
   design-doc-tools = callPackage ../packages/development/misc/design-doc-tools { };
 
-  # claude-code 2.1.206+ emits command_lifecycle frames that
-  # claude-agent-acp < 0.59.0 treats as errors on every prompt.
-  # Drop once the nixpkgs pin provides >= 0.76.0:
-  #   nix eval --raw --impure --expr '
-  #     let flake = builtins.getFlake (toString ./.);
-  #     in flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem}.claude-agent-acp.version
-  #   '
-  claude-agent-acp = callPackage ../packages/development/misc/claude-agent-acp.nix { };
-
   # codex-acp 0.13.0's bundled Codex build script predates Bubblewrap 0.12.
   # Include its new safe-open helpers when compiling the updated sandbox source.
   codex-acp = prev.codex-acp.overrideAttrs (old: {
