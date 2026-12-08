@@ -63,6 +63,24 @@ in
       in
       {
         bhyve = callPackage ../packages/servers/home-assistant/custom-components/bhyve.nix { };
+
+        # Two fixes for Home Assistant 2026.11, neither released upstream:
+        # - the device registry rejects the deprecated `via_device` parameter
+        #   on the image platform (schmittx/home-assistant-eero#180, patch
+        #   from the open pull request #186);
+        # - the logo for the guest network QR code is read from a
+        #   container-only `/config` path.
+        # Drop each once a release contains it.
+        eero = prev.home-assistant-custom-components.eero.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [
+            ../packages/servers/home-assistant/custom-components/eero-via-device-id.patch
+          ];
+          postPatch = (old.postPatch or "") + ''
+            substituteInPlace custom_components/eero/api/const.py \
+              --replace-fail '"/config/custom_components/eero/api/images/logo_icon_white_background.png"' \
+                'str(__import__("pathlib").Path(__file__).parent / "images" / "logo_icon_white_background.png")'
+          '';
+        });
         gehome = callPackage ../packages/servers/home-assistant/custom-components/gehome.nix { };
       }
     );
