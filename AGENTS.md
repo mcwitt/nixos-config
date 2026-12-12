@@ -51,10 +51,10 @@ Two patterns, visible in `flake.nix`:
 
 ### The private config
 
-A second repo at `~/projects/nixos-config-private` extends the public host configurations via `overrideNixosSystem` / `.override`. Before deleting anything that looks unused (overlay entries, profile options, package definitions), grep there:
+A private downstream flake, `nixos-config-private`, pins this repository as its `nixos-config` input and extends the public host configurations via `overrideNixosSystem` / `.override`. Its checkout location varies by machine; ask the user if it is not known. Before deleting anything that looks unused (overlay entries, profile options, package definitions), grep its checkout:
 
 ```bash
-grep -r "<symbol>" ~/projects/nixos-config-private/
+grep -r "<symbol>" <private-checkout>/
 ```
 
 ## Periodic Maintenance
