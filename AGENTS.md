@@ -18,13 +18,10 @@ nixos-rebuild build --flake .#<hostname>
 ```
 
 ### Applying Changes
-```bash
-# Switch current host to new configuration
-sudo nixos-rebuild switch --flake .
 
-# Deploy to remote host (wraps nixos-rebuild switch with --target-host root@$1 --build-host localhost)
-./deploy.sh <hostname>
-```
+**Do not deploy or switch any host from this repository.** The deployed hosts are built from a downstream private flake, which extends these configurations with secrets, keys and private modules (see [The private config](#the-private-config)). A `nixos-rebuild switch` or `./deploy.sh` from here activates a system without them and removes them from the running host.
+
+To deploy a change made here: push it to `main`, update the `nixos-config` input in the private flake, and deploy from there as its `AGENTS.md` describes. Building here (`nix flake check`, `nixos-rebuild build`) is safe and is the way to test a change before pushing.
 
 ### Development
 ```bash
