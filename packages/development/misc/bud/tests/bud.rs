@@ -360,6 +360,24 @@ fn send_refuses_dialogs_and_waits_for_typing() {
 }
 
 #[test]
+fn send_submits_while_a_client_is_active_in_another_window() {
+    let mut env = Env::new();
+    ok(&env.bud(&["launch", "t", "--brief", &env.brief("plain"), "--harness", "claude"]));
+    env.wait_for(|| env.state("t") == "done");
+    let agent_pane = env.pane_of("t");
+
+    // Attaching in the editor window gives the client a fresh activity timestamp.
+    env.tmux(&["new-window", "-t", "=t:", "-n", "editor", "sleep", "100000"]);
+    env.attach_client("t");
+
+    let message = "collab-edit: committed document changes";
+    let out = ok(&env.bud(&["send", "t", message]));
+    assert!(out.starts_with("sent "), "{out}");
+    env.tmux(&["select-window", "-t", &agent_pane]);
+    env.wait_for(|| env.log("t", "typed").contains(message));
+}
+
+#[test]
 fn exits_keep_the_pane_and_resume_restarts() {
     let env = Env::new();
     let out = env.bud(&["launch", "x", "--brief", &env.brief("EXIT 3"), "--harness", "claude"]);

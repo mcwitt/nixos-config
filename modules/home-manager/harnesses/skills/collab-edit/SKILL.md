@@ -29,7 +29,7 @@ Then run `collab-edit open <session>` and tell the user what it printed. The fir
 - Do not write to the copy while it holds changes that are not yours and are not committed.
 - Remember the last commit that you saw. At the start of each of your turns, read every later commit: `git -C <session> log -p <last>..HEAD`. Each one that you did not make is the user's.
 
-After a commit that you did not make, a message that starts `collab-edit:` arrives in this session; it names the commit, the session's directory and the subject. The message can come late or be lost (when someone types in this session, or a prompt is open), so still read the log at the start of every turn.
+After a commit that you did not make, a message that starts `collab-edit:` arrives in this session. It names the commit, the session's directory and the subject. The agent can receive it while you edit in another tmux window. Typing in the agent pane can delay delivery, and an open prompt there can prevent it. Still read the log at the start of every turn.
 
 ## Comments
 

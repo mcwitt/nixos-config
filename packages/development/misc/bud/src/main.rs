@@ -611,14 +611,17 @@ fn peek(target: &str, lines: usize) -> Result<i32> {
     Ok(0)
 }
 
-/// Wait until no client attached to `name` has had a key press for the
-/// idle time. False if the clients are still active at the deadline.
-fn wait_idle(name: &str) -> bool {
+/// Wait for the clients focused on the destination pane to be idle.
+/// Return false if any are still active at the deadline.
+fn wait_idle(name: &str, pane: &str) -> bool {
     let idle = env_secs("BUD_IDLE_SECS", 15.0) as u64;
     let deadline = Instant::now() + Duration::from_secs_f64(env_secs("BUD_IDLE_MAX", 120.0));
+    let target = format!("={name}");
+    let pane_filter = format!("#{{==:#{{pane_id}},{pane}}}");
     let mut said = false;
     loop {
-        let out = tmux::run(&["list-clients", "-t", &format!("={name}"), "-F", "#{client_activity}"]).unwrap_or_default();
+        let out = tmux::run(&["list-clients", "-t", &target, "-f", &pane_filter, "-F", "#{client_activity}"])
+            .unwrap_or_default();
         let t = now();
         let active = out.lines().any(|a| a.trim().parse::<u64>().is_ok_and(|a| t.saturating_sub(a) < idle));
         if !active {
@@ -628,7 +631,7 @@ fn wait_idle(name: &str) -> bool {
             return false;
         }
         if !said {
-            println!("someone is typing in {name}; waiting until its clients are idle for {idle}s");
+            println!("someone is typing in {name}; waiting until the agent pane is idle for {idle}s");
             said = true;
         }
         std::thread::sleep(Duration::from_millis(500));
@@ -666,7 +669,7 @@ fn send(target: &str, text: Option<String>, file: Option<PathBuf>, force: bool) 
         Some(m) if *m != name => format!("[from {m}] {text}"),
         _ => text,
     };
-    let submit = force || wait_idle(&name);
+    let submit = force || wait_idle(&name, &pane);
     paste(&pane, &msg, submit)?;
     if submit {
         println!("sent {} characters to {name}", msg.chars().count());
