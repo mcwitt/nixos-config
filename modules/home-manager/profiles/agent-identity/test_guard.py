@@ -86,7 +86,7 @@ class GuardTests(unittest.TestCase):
             "echo '$(gh api user)'", "git status", "", "command -v gh",
         ]
         self.check_commands(commands, 0)
-        self.check_antigravity_commands(commands, "ask")
+        self.check_antigravity_commands(commands, "allow")
 
     def test_documented_limits_are_advisory(self):
         self.check_commands([

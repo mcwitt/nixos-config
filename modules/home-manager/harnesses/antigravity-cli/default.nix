@@ -28,8 +28,8 @@ in
           "read_file(/run/current-system)"
           # GPU drivers (libcuda) for CUDA programs.
           "read_file(/run/opengl-driver)"
-          # The sandbox mounts .git read-only and cannot read the signing key,
-          # and Auto mode prompts for every command that leaves the sandbox.
+          # Git writes and signing need to leave the sandbox. Grant Git explicitly
+          # so those commands can run when Auto review would ask for approval.
           "command(git)"
         ];
         # Never spend separately purchased AI credits without an explicit opt-in.

@@ -56,7 +56,6 @@ if jq -e --arg root "$profilesDir" --arg home "$HOME" '
 fi
 
 if "$antigravity"; then
-  # Antigravity requires a decision from every PreToolUse hook. `ask` keeps its
-  # normal command-permission flow and continues to respect prior user grants.
-  jq -cn '{ decision: "ask" }'
+  # Delegate to Antigravity's normal permission checks, including Auto review.
+  jq -cn '{ decision: "allow" }'
 fi
