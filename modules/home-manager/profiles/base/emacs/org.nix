@@ -77,6 +77,20 @@
                   org-refile-targets `((,(expand-file-name "gtd.org" org-directory) :maxlevel . 3))
                   org-stuck-projects '("+LEVEL=2+PROJECT/-DONE" ("NEXT") nil ""))
 
+          (defun my/org-gitrev-follow (link _)
+            "Visit gitrev:REPO-ROOT::REV::PATH with an optional ::LINE."
+            (require 'vc)
+            ;; The file and its parent directory may be absent from the checkout.
+            (pcase-let* ((`(,root ,rev ,path ,line) (split-string link "::"))
+                         (default-directory (file-name-as-directory root)))
+              (pop-to-buffer
+               (vc-find-revision-no-save (expand-file-name path root) rev 'Git))
+              (when line
+                (goto-char (point-min))
+                (forward-line (1- (string-to-number line))))))
+
+          (org-link-set-parameters "gitrev" :follow #'my/org-gitrev-follow)
+
           (defun my/org-fontify-line-starts (limit)
             "Keep indentation and list bullets fixed pitch up to LIMIT.
           Wrapped lines continue at the column where the text starts, so that
