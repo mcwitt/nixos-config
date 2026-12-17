@@ -31,6 +31,8 @@ Use exactly these three top-level Org headings, in order.
 
 Use fewer than 200 words to describe the motivation and change. Structure lists as bullets. Clearly distinguish **Before** and **After** with explicit labels. Spell out any jargon or shorthand. Keep this section self-contained and readable.
 
+Check factual claims central to the motivation when a quick, low-cost check is available and permitted. If you skip the check or the result is inconclusive, mark the claim as unverified even if you cite the author. If evidence contradicts a claim, say so here and explain the discrepancy in Findings. Limit conclusions to what the check covered.
+
 ### `* Changes`
 
 Build a tree three levels deep under this heading. Choose the groups to fit the change. Use these examples as guidance.
