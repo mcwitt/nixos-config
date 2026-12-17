@@ -49,7 +49,15 @@ List findings by severity under `** P0` through `** P3`, most severe first. Writ
 
 ## Check and deliver
 
-Check source links in both sections. Pin links to the reviewed commit, for example `[[https://github.com/OWNER/REPO/blob/SHA/src/a.py#L8-L12][src/a.py:8-12]]`. For deleted lines use the old path and revision. For local files use `[[file:/absolute/path/a.py::8][a.py:8-12]]`.
+Check source links in Changes and Findings. Pin them to the reviewed commit. For deleted lines use the old path and revision.
+
+When a local clone contains the revision, link with `gitrev:REPO-ROOT::REV::PATH::LINE`. Use the absolute root of a clone the reader will keep, the full commit ID, the repository-relative path and the first line. Follow each link with a GitHub permalink when available.
+
+```org
+[[gitrev:/abs/repo::SHA::src/a.py::8][src/a.py:8-12]] ([[https://github.com/OWNER/REPO/blob/SHA/src/a.py#L8-L12][GitHub]])
+```
+
+Without a local copy of the revision, use the permalink alone with the file and range as its label. For local edits use `[[file:/absolute/path/a.py::8][a.py:8-12]]`.
 
 Compare the leaves with the hunk list. Check for omissions and duplicates. Recheck the head and any local edits. If the change moved, update the review or flag the stale revision in the header and your reply.
 
