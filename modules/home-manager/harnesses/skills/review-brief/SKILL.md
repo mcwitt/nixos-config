@@ -23,6 +23,8 @@ When available and permitted, ask a second model to review the same change indep
 
 Start with `#+title:` and a short header. Link to the change and give the head commit reviewed, date, checks run and results. Say what you did not run, including any skipped second review. Identify local edits separately from the head commit.
 
+Use an Org table only when every cell contains a few words and the table fits the Emacs window. Otherwise use a description list (`- term :: text`) with nested bullets for detail.
+
 Use exactly these three top-level Org headings, in order.
 
 ### `* What and why`
