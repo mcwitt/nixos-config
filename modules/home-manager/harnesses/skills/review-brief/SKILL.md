@@ -51,4 +51,16 @@ List findings by severity under `** P0` through `** P3`, most severe first. Writ
 
 Check source links in both sections. Pin links to the reviewed commit, for example `[[https://github.com/OWNER/REPO/blob/SHA/src/a.py#L8-L12][src/a.py:8-12]]`. For deleted lines use the old path and revision. For local files use `[[file:/absolute/path/a.py::8][a.py:8-12]]`.
 
-Compare the leaves with the hunk list. Check for omissions and duplicates. Recheck the head and any local edits. If the change moved, update the review or flag the stale revision in the header and your reply. Tell the user the absolute path of the brief.
+Compare the leaves with the hunk list. Check for omissions and duplicates. Recheck the head and any local edits. If the change moved, update the review or flag the stale revision in the header and your reply.
+
+Open the finished brief in a new background window of the reviewing tmux session if an Emacs server answers. Set `brief` to the absolute path of the file.
+
+```sh
+if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] &&
+   session=$(tmux display-message -p -t "$TMUX_PANE" '#{session_id}') &&
+   [ -n "$session" ] && env -u ALTERNATE_EDITOR emacsclient -e t >/dev/null 2>&1; then
+  tmux new-window -d -t "$session:" -n brief -- env -u ALTERNATE_EDITOR emacsclient -nw -- "$brief"
+fi
+```
+
+Always tell the user the absolute path. If the window opened, name it and the session. Otherwise omit the window details.
