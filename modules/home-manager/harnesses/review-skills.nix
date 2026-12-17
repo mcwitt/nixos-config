@@ -8,6 +8,7 @@ let
     root = ./.;
     fileset = lib.fileset.unions [
       ./skill-lib/review-ui
+      ./skills/review-brief
       ./skills/walkthrough
       ./skills/walkthrough-pr
     ];

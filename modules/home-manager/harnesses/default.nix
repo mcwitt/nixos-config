@@ -76,6 +76,7 @@ in
       learning = ./skills/learning;
       llm-usage = ./skills/llm-usage;
       nixify = ./skills/nixify;
+      review-brief = "${reviewSkills}/review-brief";
       # Upstream keeps its MIT licence at the repository root; ship it with the skill.
       socratic-tutor = pkgs.runCommandLocal "socratic-tutor-skill" { } ''
         mkdir $out
