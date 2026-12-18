@@ -30,7 +30,7 @@ in
       in
       [ pythonEnv ]
       ++ (with pkgs; [
-        basedpyright
+        ty
         uv
       ]);
 
