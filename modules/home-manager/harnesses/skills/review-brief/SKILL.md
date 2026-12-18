@@ -15,7 +15,7 @@ Read the project's instructions and conventions before judging the code. Resolve
 - For a commit range, respect the requested comparison. For a single commit, compare it with its parent.
 - For local edits, check staged, unstaged and untracked files separately. Treat each new file as an addition.
 
-Record the revisions and list the hunks in the full diff. Read the surrounding code, callers and tests. Distinguish the author's stated intent from your inferences. Trace failure cases and run relevant checks where possible.
+Record the revisions and list the hunks in the full diff. Use `git diff --no-ext-diff --no-color` for plain Git hunks. Read the surrounding code, callers and tests. Distinguish the author's stated intent from your inferences. Trace failure cases and run relevant checks where possible.
 
 When available and permitted, ask a second model to review the same change independently. Give it the scope and read-only instructions. Keep your findings private until it replies. Check each proposed finding against the code and merge duplicates.
 
@@ -53,9 +53,13 @@ Check source links in Changes and Findings. Pin them to the reviewed commit. For
 
 When a local clone contains the revision, link with `gitrev:REPO-ROOT::REV::PATH::LINE`. Use the absolute root of a clone the reader will keep, the full commit ID, the repository-relative path and the first line. Follow each link with a GitHub permalink when available.
 
+In each Changes leaf, insert a `gitdiff:` link after `gitrev:` when the local clone contains both commits. Omit the diff link in Findings.
+
 ```org
-[[gitrev:/abs/repo::SHA::src/a.py::8][src/a.py:8-12]] ([[https://github.com/OWNER/REPO/blob/SHA/src/a.py#L8-L12][GitHub]])
+[[gitrev:/abs/repo::SHA::src/a.py::8][src/a.py:8-12]] ([[gitdiff:/abs/repo::BASE::SHA::src/a.py::8][diff]], [[https://github.com/OWNER/REPO/blob/SHA/src/a.py#L8-L12][GitHub]])
 ```
+
+The diff shows `BASE...SHA`. Use the merge base for a pull request or branch and the parent for a single commit. For a range, include the link only if it shows the requested comparison. Use the first line of the hunk in the reviewed revision. Omit `::LINE` for a deleted file and use its old path.
 
 Without a local copy of the revision, use the permalink alone with the file and range as its label. For local edits use `[[file:/absolute/path/a.py::8][a.py:8-12]]`.
 
