@@ -91,6 +91,23 @@
 
           (org-link-set-parameters "gitrev" :follow #'my/org-gitrev-follow)
 
+          (defun my/org-gitdiff-follow (link _)
+            "Show gitdiff:REPO-ROOT::BASE::REV::PATH with an optional ::LINE.
+          The diff is BASE...REV limited to PATH, with point on LINE of REV."
+            (require 'magit)
+            (pcase-let* ((`(,root ,base ,rev ,path ,line) (split-string link "::"))
+                         (default-directory (file-name-as-directory root)))
+              ;; Magit needs plain Git hunks to locate lines, even with diff.external set.
+              (magit-diff-range (concat base "..." rev) (list "--no-ext-diff") (list path))
+              (goto-char (point-min))
+              (when line
+                (magit-diff--goto-file-position path (string-to-number line) 0)
+                ;; Magit selects the last hunk header for lines past the final hunk.
+                (when (or (eobp) (looking-at-p "^@@"))
+                  (goto-char (point-min))))))
+
+          (org-link-set-parameters "gitdiff" :follow #'my/org-gitdiff-follow)
+
           (defun my/org-fontify-line-starts (limit)
             "Keep indentation and list bullets fixed pitch up to LIMIT.
           Wrapped lines continue at the column where the text starts, so that
