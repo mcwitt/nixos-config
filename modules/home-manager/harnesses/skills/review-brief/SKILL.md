@@ -1,11 +1,16 @@
 ---
 name: review-brief
-description: Write a review brief as an Emacs Org document for a pull request, branch, commit range or local edits. Use when the user asks for a review brief or an Org review document. For a slideshow use walkthrough-pr. Leave ordinary code reviews to the review command.
+description: Write an Emacs Org review brief for a pull request, branch, commit range or local edits. With no target, triage pending GitHub review requests in one Org document, optionally within a time budget. Use for review briefs, Org review documents or help deciding which PRs to review next. For a slideshow use walkthrough-pr. Leave ordinary code reviews to the review command.
 ---
 
 # Review brief
 
-Keep the code and Git state unchanged. Post nothing. Use the user's output path if given. Otherwise write `~/review-briefs/<repo>-<change>.org`. Use `pr-<number>`, a short commit ID or `local` for the change. Create the directory as needed. Add a suffix if the default name already exists.
+Keep the code and Git state unchanged. Keep GitHub read-only unless the user explicitly asks to post findings in this run. In that case, respect the requested scope and severity cutoff. Recheck the head and existing comments, skip stale or duplicate findings and post only if findings remain. Use a `COMMENT` review from the authorized account and link it in the document.
+
+- **Queue.** For triage or a bare invocation, follow [references/queue.md](references/queue.md). A repository or time budget alone scopes the queue. Default to `~/review-briefs/queue-YYYY-MM-DD.org`.
+- **One change.** For a brief about a specific change, including one identified by context, follow the steps below. Default to `~/review-briefs/<repo>-<change>.org`. Use `pr-<number>`, a short commit ID or `local` for the change.
+
+Use the user's output path if given. Create the directory as needed. Add a suffix if the default name already exists.
 
 ## Review the change
 
@@ -47,7 +52,7 @@ Give each hunk exactly one leaf. Link the file and line range in the heading. Ex
 
 List findings by severity under `** P0` through `** P3`, most severe first. Write `None.` under each empty heading. For each finding, state the claim, evidence, a concrete failure scenario and a suggested fix. Include a source link. Mark a failure you reproduced as verified. Mark one you deduced from the code as inferred and state the assumption.
 
-## Check and deliver
+## Check the brief
 
 Check source links in Changes and Findings. Pin them to the reviewed commit. For deleted lines use the old path and revision.
 
@@ -65,7 +70,9 @@ Without a local copy of the revision, use the permalink alone with the file and 
 
 Compare the leaves with the hunk list. Check for omissions and duplicates. Recheck the head and any local edits. If the change moved, update the review or flag the stale revision in the header and your reply.
 
-Open the finished brief in a new background window of the reviewing tmux session if an Emacs server answers. Set `brief` to the absolute path of the file.
+## Deliver the document
+
+Open the finished brief or queue in a new background window of the reviewing tmux session if an Emacs server answers. Set `brief` to the absolute path of the file.
 
 ```sh
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] &&
