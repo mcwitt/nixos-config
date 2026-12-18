@@ -61,7 +61,7 @@ In each Changes leaf, insert a `gitdiff:` link after `gitrev:` when the local cl
 
 The diff shows `BASE...SHA`. Use the merge base for a pull request or branch and the parent for a single commit. For a range, include the link only if it shows the requested comparison. Use the first line of the hunk in the reviewed revision. Omit `::LINE` for a deleted file and use its old path.
 
-Without a local copy of the revision, use the permalink alone with the file and range as its label. For local edits use `[[file:/absolute/path/a.py::8][a.py:8-12]]`.
+Without a local copy of the revision, use the permalink alone with the file and range as its label. For local edits use a file link such as `[[file:/absolute/path/a.py::8][a.py:8-12]]` and omit the diff link.
 
 Compare the leaves with the hunk list. Check for omissions and duplicates. Recheck the head and any local edits. If the change moved, update the review or flag the stale revision in the header and your reply.
 
