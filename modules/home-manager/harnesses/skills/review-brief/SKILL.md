@@ -1,14 +1,30 @@
 ---
 name: review-brief
-description: Write an Emacs Org review brief for a pull request, branch, commit range or local edits. With no target, triage pending GitHub review requests in one Org document, optionally within a time budget. Use for review briefs, Org review documents or help deciding which PRs to review next. For a slideshow use walkthrough-pr. Leave ordinary code reviews to the review command.
+description: Triage pending GitHub review requests in one Emacs Org document (optionally --budget="30 minutes") or write a review brief for one change (--pr=123, branch, commit, range or local edits). Use for review briefs, Org review documents or help deciding which PRs to review next. For a slideshow use walkthrough-pr. Leave ordinary code reviews to the review command.
 ---
 
 # Review brief
 
 Keep the code and Git state unchanged. Keep GitHub read-only unless the user explicitly asks to post findings in this run. In that case, respect the requested scope and severity cutoff. Recheck the head and existing comments, skip stale or duplicate findings and post only if findings remain. Use a `COMMENT` review from the authorized account and link it in the document.
 
-- **Queue.** For triage or a bare invocation, follow [references/queue.md](references/queue.md). A repository or time budget alone scopes the queue. Default to `~/review-briefs/queue-YYYY-MM-DD.org`.
-- **One change.** For a brief about a specific change, including one identified by context, follow the steps below. Default to `~/review-briefs/<repo>-<change>.org`. Use `pr-<number>`, a short commit ID or `local` for the change.
+## Usage
+
+| Invocation | Result |
+|---|---|
+| `/review-brief` | Triage all pending review requests. |
+| `/review-brief --budget="30 minutes"` | Plan a queue for 30 minutes of the reader's time. |
+| `/review-brief --pr=123` | Review one PR by number or URL. |
+| `/review-brief --branch=feature` | Review a branch against its base. |
+| `/review-brief --commit=HEAD` | Review a single commit. |
+| `/review-brief --range=main..HEAD` | Review the specified comparison. |
+| `/review-brief --local` | Review staged, unstaged and untracked changes. |
+
+Use `--repo=OWNER/REPO` to scope the queue or resolve a PR number. Use `--output=PATH` to choose the Org file in either mode. For `--help`, show usage and stop.
+
+Accept `--flag=value` and `--flag value`. A bare invocation selects the queue. Also accept positional targets such as `/review-brief 123` and plain-language requests that refer to a change in context. Ask for clarification if a value is missing, targets conflict or the user combines a target with the queue-only `--budget`.
+
+- **Queue.** With no target, follow [references/queue.md](references/queue.md). Default to `~/review-briefs/queue-YYYY-MM-DD.org`.
+- **One change.** With a target, follow the steps below. Default to `~/review-briefs/<repo>-<change>.org`. Use `pr-<number>`, a short commit ID or `local` for the change.
 
 Use the user's output path if given. Create the directory as needed. Add a suffix if the default name already exists.
 
