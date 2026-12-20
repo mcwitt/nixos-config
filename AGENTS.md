@@ -72,12 +72,6 @@ against the consumer's package set. Updating only this repository's revision in
 a downstream flake does not advance `llm-agents` beyond the revision locked
 here; update this lock first.
 
-### Stale overrides in the overlay
-
-- **Home Assistant custom components** (under `packages/servers/home-assistant/`): check upstream releases with `gh release list --repo <owner/repo> --limit 1`, and check whether nixpkgs has started packaging the component (`home-assistant-custom-components.<name>`); `eero` was dropped in favor of the nixpkgs package that way.
-- **`scheduler-card` must match the consuming Home Assistant version.** It now comes from nixpkgs (4.0.20 in nixos-26.11, which requires Home Assistant ≥ 2026.10.0; 26.11 ships 2026.11.x). Each release's `hacs.json` declares its minimum Home Assistant; a newer card on an older core can render schedule popups unusable (upstream issue nielsfaber/scheduler-card#1130). If a consumer needs a card version other than the one in its nixpkgs, reintroduce a local package (see git history for the former `custom-lovelace-modules/scheduler-card`, which needed a regenerated `package-lock.json`) and compare its `hacs.json` minimum with Home Assistant evaluated from that consumer's package set.
-- **`magicattr`** (`packages/development/python-modules/magicattr/`): not in nixpkgs. Check periodically with `nix eval 'nixpkgs#python3Packages.magicattr.version'` to see if it's been upstreamed.
-
 ### Useful version-checking commands
 
 ```bash

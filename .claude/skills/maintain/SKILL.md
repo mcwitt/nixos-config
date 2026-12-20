@@ -26,18 +26,7 @@ Enumerate the overrides currently in `overlay/default.nix`. For each one, determ
 - **Custom packages not in nixpkgs** (e.g., something defined entirely in the overlay): check whether it has since been added to nixpkgs (`nix eval --raw 'nixpkgs#<attr-path>.version'`). If so, the custom definition can be removed.
 - **Platform-specific patches**: check whether any host actually targets that platform. If not, flag as inert.
 
-## 4. Home Assistant custom components and lovelace modules
-
-Enumerate the packages under `packages/servers/home-assistant/` (don't rely on a hardcoded list). For each, find the upstream repo (usually in a `src = fetchFromGitHub { ... }` block) and check the latest release:
-
-```
-gh release list --repo <owner>/<repo> --limit 1
-gh repo view <owner>/<repo> --json isArchived,pushedAt
-```
-
-Compare to the version pinned in the corresponding `.nix` file. Flag any that are behind, archived, or inactive.
-
-## 5. Workarounds
+## 4. Workarounds
 
 Look for workarounds anywhere in the tree and flag any whose upstream tracking issue may have been resolved. Typical patterns to watch for:
 
@@ -45,7 +34,7 @@ Look for workarounds anywhere in the tree and flag any whose upstream tracking i
 - Disabled features or `mkForce` overrides with a comment referencing a bug (check whether the bug is still open).
 - Inline patches (`patches = [ ./foo.patch ]`) — check whether the patched-around issue has been fixed upstream.
 
-## 6. Dead code
+## 5. Dead code
 
 Search for potentially unused overlay entries and modules:
 
@@ -53,7 +42,7 @@ Search for potentially unused overlay entries and modules:
 - For each optional module (`tools.*.enable`, etc.), check if any host or profile actually enables it.
 - Check for modules that are defined but never imported.
 
-## 7. TODO/FIXME/HACK/XXX audit
+## 6. TODO/FIXME/HACK/XXX audit
 
 ```
 grep -rn 'TODO\|FIXME\|HACK\|XXX' --include='*.nix' .
@@ -61,9 +50,9 @@ grep -rn 'TODO\|FIXME\|HACK\|XXX' --include='*.nix' .
 
 For each match, determine if the upstream issue has been resolved. Provide links to the relevant issues/PRs where possible.
 
-## 8. Upstream sanity check
+## 7. Upstream sanity check
 
-When a version bump is on the table (sections 3 and 4), skim the upstream changelog and commit log between the pinned version and the proposed version. A full audit is impractical — the goal is a quick smell test, not a security review. Flag anything that looks off.
+When a version bump is on the table (section 3), skim the upstream changelog and commit log between the pinned version and the proposed version. A full audit is impractical — the goal is a quick smell test, not a security review. Flag anything that looks off.
 
 **Supply-chain smell signals:**
 
@@ -78,7 +67,7 @@ When a version bump is on the table (sections 3 and 4), skim the upstream change
 
 - Explicit "BREAKING" / "breaking change" notes in the changelog.
 - Renamed or removed config options, attributes, or module entry points used by this repo.
-- Dropped support for a NixOS / Home Assistant / Python / etc. version still in use here.
+- Dropped support for a NixOS / Python / etc. version still in use here.
 - Default behavior changes that would silently alter runtime semantics (auth, storage paths, ports).
 - Schema or on-disk format migrations (especially one-way).
 - Dependency bumps that may conflict with what nixpkgs provides.
