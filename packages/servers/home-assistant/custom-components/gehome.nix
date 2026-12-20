@@ -9,13 +9,13 @@
 buildHomeAssistantComponent rec {
   owner = "simbaja";
   domain = "ge_home";
-  version = "2026.8.0";
+  version = "2026.12.0";
 
   src = fetchFromGitHub {
     inherit owner;
     repo = "ha_gehome";
     rev = "v${version}";
-    hash = "sha256-6PsZcLqa7csEGIg810arAiVpyiIUSgOgKcqqDhuhjIU=";
+    hash = "sha256-U0odw/dKxU/XmYQBdnYj5t7NxzDOi1+Ny0fWVCzb+jI=";
   };
 
   # The 0.1.7 patch preserves the API and fixes Python's removed AST aliases.

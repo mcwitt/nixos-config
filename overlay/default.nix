@@ -45,12 +45,26 @@ in
 
   home-assistant = prev.home-assistant.override (old: {
     packageOverrides = lib.composeExtensions (old.packageOverrides or (_: _: { })) (
-      pyFinal: _:
+      pyFinal: pyPrev:
       let
         inherit (pyFinal) callPackage;
       in
       {
         magicattr = callPackage ../packages/development/python-modules/magicattr { };
+
+        # gehome 2026.12.0 requires this release; nixpkgs has 2026.8.0. Drop
+        # once nixpkgs catches up.
+        gehomesdk = pyPrev.gehomesdk.overridePythonAttrs (
+          old:
+          lib.optionalAttrs (lib.versionOlder old.version "2026.12.0") rec {
+            version = "2026.12.0";
+            src = final.fetchPypi {
+              pname = "gehomesdk";
+              inherit version;
+              hash = "sha256-IfY0zELgV/+2LFHAeo4TaCppAk0Yk0Juc/yQjQajjyc=";
+            };
+          }
+        );
       }
     );
   });
