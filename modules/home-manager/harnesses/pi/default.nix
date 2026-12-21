@@ -212,7 +212,7 @@ in
             # is enabled; keep ANTHROPIC_API_KEY and OPENAI_API_KEY out of
             # envKeyFiles.
             defaultProvider = lib.mkDefault "claude-code";
-            defaultModel = lib.mkDefault "claude-opus-5-5";
+            defaultModel = lib.mkDefault "claude-opus-5-6";
             defaultThinkingLevel = lib.mkDefault "high";
             enabledModels = [
               "claude-code/*"
