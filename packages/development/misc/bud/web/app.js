@@ -1,5 +1,7 @@
 "use strict";
 
+// The server's name for itself (--label), to tell servers apart.
+const { app: APP, label: LABEL } = document.documentElement.dataset;
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -147,7 +149,7 @@ const BASE = ["#6c6d64", "#ec7b66", "#90c285", "#dcb765", "#85aeea", "#cc9bd8", 
 const BRIGHT = ["#8f9085", "#ff9a86", "#abdc9f", "#f3d183", "#a5c6f7", "#e2b6ec", "#9cdcd8", "#ffffff"];
 const css = (c) => (typeof c === "number" ? (c < 8 ? BASE[c] : BRIGHT[c - 8]) : c);
 
-// CSI, OSC and other escapes. Only colours are used; the rest is dropped.
+// CSI, OSC and other escapes. Only colors are used; the rest is dropped.
 const ESCAPES = /\x1b\[([0-9;:?<>=]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[^\[\]]?/g;
 
 function row(line, style) {
@@ -319,7 +321,7 @@ function drawList() {
   $("back-count").hidden = !others;
   $("back-count").textContent = others;
   $("back").setAttribute("aria-label", others ? `All sessions, ${others} waiting for you` : "All sessions");
-  document.title = (waiting.length ? `(${waiting.length}) ` : "") + (current ? current.name + " · bud" : "bud");
+  document.title = (waiting.length ? `(${waiting.length}) ` : "") + (current ? current.name + " · " + APP : APP);
 }
 
 const pollList = poll(3000, async () => {
@@ -339,7 +341,8 @@ const pollList = poll(3000, async () => {
 function drawHead(gone) {
   const s = current;
   $("name").textContent = s.name;
-  $("meta").textContent = [s.harness, s.model, s.branch || s.dir].filter(Boolean).join(" · ");
+  const about = [s.harness, s.model, s.branch || s.dir].filter(Boolean).join(" · ");
+  $("meta").replaceChildren(...(LABEL ? [el("b", "", LABEL), " · "] : []), about);
   const [glyph, label, cls] = gone ? ["✗", "Ended", "s-failed"] : stateOf(s.state);
   const text = glyph + " " + label;
   if ($("state").textContent !== text) $("state").textContent = text;
@@ -587,7 +590,7 @@ const STATUS = {
   waiting: "Someone is typing at the desktop. It goes when they pause.",
   delivering: "Pasting into the agent…",
   submitted: "Submitted to the agent.",
-  cancelled: "Cancelled. Nothing was pasted.",
+  canceled: "Canceled. Nothing was pasted.",
   stuck: "No answer from bud, so it may or may not have arrived. Trying again cannot send it twice.",
 };
 
@@ -613,7 +616,7 @@ function drawComposer() {
     if ($("out-status").textContent !== status) $("out-status").textContent = status;
     $("outgoing").classList.toggle("bad", !PENDING.includes(out.status) && out.status !== "submitted");
     $("out-retry").hidden = out.status !== "stuck";
-    $("out-edit").hidden = !["refused", "cancelled"].includes(out.status);
+    $("out-edit").hidden = !["refused", "canceled"].includes(out.status);
     $("out-cancel").hidden = out.status !== "waiting";
     $("out-dismiss").hidden = PENDING.includes(out.status) || out.status === "submitted";
   }

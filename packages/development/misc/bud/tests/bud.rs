@@ -617,7 +617,7 @@ fn preview_shows_context_and_the_screen_and_only_reads() {
     assert!(lines[3..].iter().any(|l| l.starts_with('>')), "the prompt on the screen: {out}");
     assert_eq!(std::fs::read(&file).unwrap(), before);
 
-    // A session without a record, with colours and with blank lines below.
+    // A session without a record, with colors and with blank lines below.
     env.tmux(&["new-session", "-d", "-s", "paint", "printf '\\033[31mred\\nstill red\\033[0m\\n'; sleep 1000"]);
     env.wait_for(|| ok(&env.bud(&["_preview", "paint"])).contains("still red"));
     let out = ok(&env.bud(&["_preview", "paint"]));

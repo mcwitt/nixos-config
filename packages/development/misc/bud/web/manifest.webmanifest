@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "bud sessions",
-  "short_name": "bud",
+  "name": "{{app}}",
+  "short_name": "{{app}}",
   "description": "Watch and message agent sessions",
   "start_url": "/",
   "scope": "/",

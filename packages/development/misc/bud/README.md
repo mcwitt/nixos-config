@@ -52,13 +52,13 @@ new one. bud sends nothing when:
 - the message starts with `!`, which agents run as a shell command, or has control characters.
 
 While someone types in that pane, it waits for up to two minutes, and can be
-cancelled. The page shows what became of each message:
+canceled. The page shows what became of each message:
 
 | Status | Meaning |
 |---|---|
 | Submitted | pasted, and Enter pressed |
 | Pasted, but not submitted | something changed after the paste; the text is in the desktop composer |
-| Refused or cancelled | nothing was pasted; *Back to draft* returns the text |
+| Refused or canceled | nothing was pasted; *Back to draft* returns the text |
 | No answer from bud | the connection was lost; *Try again* cannot send it twice |
 
 A slash command is sent like any message, and can change the agent's settings.
@@ -94,6 +94,9 @@ proxy enter:
 ```bash
 bud web --socket /run/bud-web/bud.sock --origin https://host.example
 ```
+
+Each account has its own `bud web` and token. `--label NAME` and `--color` name
+the page and color its icon, so that two of them are easy to tell apart.
 
 Setting up such a proxy gives that network access to this service: decide on it
 separately. HTTPS also lets the browser install the page as an app (*Add to

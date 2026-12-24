@@ -38,6 +38,12 @@ pub struct WebArgs {
     /// Also accept requests for this origin, as from an HTTPS proxy on this machine, such as https://host.example
     #[arg(long, value_name = "URL")]
     origin: Vec<String>,
+    /// A name for this server, such as an account, to tell its page from another's
+    #[arg(long, value_name = "NAME", value_parser = parse_label)]
+    label: Option<String>,
+    /// The color of the page and its icon
+    #[arg(long, value_enum, default_value_t = Color::Green)]
+    color: Color,
     /// Make a new token first, which signs out every browser
     #[arg(long)]
     new_token: bool,
@@ -46,7 +52,22 @@ pub struct WebArgs {
     link: bool,
 }
 
+#[derive(clap::ValueEnum, Clone, Copy)]
+enum Color {
+    Green,
+    Blue,
+    Amber,
+    Violet,
+}
+
+/// It goes into the page as it is, so it has no character that HTML or JSON treats specially.
+fn parse_label(s: &str) -> Result<String, String> {
+    let ok = (1..=24).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '));
+    ok.then(|| s.to_string()).ok_or("use 1 to 24 letters, digits, spaces, '-', '_' and '.'".into())
+}
+
 struct App {
+    assets: Vec<Asset>,
     token: String,
     /// Allowed `Host` values, and the origins that go with them.
     hosts: Vec<String>,
@@ -54,16 +75,34 @@ struct App {
     deliveries: Arc<Deliveries>,
 }
 
-const ASSETS: &[(&str, &str, &[u8])] = &[
-    ("/", "text/html; charset=utf-8", include_bytes!("../web/index.html")),
-    ("/app.js", "text/javascript; charset=utf-8", include_bytes!("../web/app.js")),
-    ("/sw.js", "text/javascript; charset=utf-8", include_bytes!("../web/sw.js")),
-    ("/style.css", "text/css; charset=utf-8", include_bytes!("../web/style.css")),
-    ("/manifest.webmanifest", "application/manifest+json", include_bytes!("../web/manifest.webmanifest")),
-    ("/icon.svg", "image/svg+xml", include_bytes!("../web/icon.svg")),
-    ("/icon-192.png", "image/png", include_bytes!("../web/icon-192.png")),
-    ("/icon-512.png", "image/png", include_bytes!("../web/icon-512.png")),
-];
+/// Path, content type and body.
+type Asset = (&'static str, &'static str, Vec<u8>);
+
+fn assets(label: &str, color: Color) -> Vec<Asset> {
+    macro_rules! icons {
+        ($name:literal) => {
+            ($name, include_bytes!(concat!("../web/icons/", $name, ".svg")).to_vec(), include_bytes!(concat!("../web/icons/", $name, "-192.png")).to_vec(), include_bytes!(concat!("../web/icons/", $name, "-512.png")).to_vec())
+        };
+    }
+    let (color, svg, small, large) = match color {
+        Color::Green => icons!("green"),
+        Color::Blue => icons!("blue"),
+        Color::Amber => icons!("amber"),
+        Color::Violet => icons!("violet"),
+    };
+    let app = if label.is_empty() { "bud".to_string() } else { format!("bud {label}") };
+    let fill = |text: &str| text.replace("{{app}}", &app).replace("{{label}}", label).replace("{{color}}", color).into_bytes();
+    vec![
+        ("/", "text/html; charset=utf-8", fill(include_str!("../web/index.html"))),
+        ("/app.js", "text/javascript; charset=utf-8", include_bytes!("../web/app.js").to_vec()),
+        ("/sw.js", "text/javascript; charset=utf-8", include_bytes!("../web/sw.js").to_vec()),
+        ("/style.css", "text/css; charset=utf-8", include_bytes!("../web/style.css").to_vec()),
+        ("/manifest.webmanifest", "application/manifest+json", fill(include_str!("../web/manifest.webmanifest"))),
+        ("/icon.svg", "image/svg+xml", svg),
+        ("/icon-192.png", "image/png", small),
+        ("/icon-512.png", "image/png", large),
+    ]
+}
 
 pub fn dir() -> PathBuf {
     record::state_dir().join("web")
@@ -165,7 +204,7 @@ pub fn web(args: WebArgs) -> Result<i32> {
             None => println!("`bud web --link --port {}` prints the sign-in link", hosts[0].rsplit(':').next().unwrap_or("")),
         }
     }
-    let app = Arc::new(App { token, hosts, origins, deliveries });
+    let app = Arc::new(App { assets: assets(args.label.as_deref().unwrap_or(""), args.color), token, hosts, origins, deliveries });
     let open = Arc::new(AtomicUsize::new(0));
     loop {
         let Ok(stream) = listener.accept() else {
@@ -249,8 +288,8 @@ fn respond(app: &App, r: &Request) -> Response {
         if r.method != "GET" {
             return fail(405, "Only GET is allowed here.");
         }
-        return match ASSETS.iter().find(|(path, ..)| *path == r.path) {
-            Some((_, kind, body)) => Response { status: 200, kind, body: body.to_vec(), cache: true },
+        return match app.assets.iter().find(|(path, ..)| *path == r.path) {
+            Some((_, kind, body)) => Response { status: 200, kind, body: body.clone(), cache: true },
             None => fail(404, "There is no such page."),
         };
     }

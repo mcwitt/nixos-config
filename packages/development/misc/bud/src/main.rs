@@ -1024,7 +1024,7 @@ fn preview_text(name: &str) -> String {
         };
         body.extend(tmux::screen(&pane, PREVIEW_HISTORY));
     }
-    // As captured: tmux ends each line's colours itself.
+    // As captured: tmux ends each line's colors itself.
     out.push_str(&body.join("\n"));
     out.push_str("\x1b[0m\n");
     out

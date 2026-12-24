@@ -160,7 +160,7 @@ pub fn capture(pane: &str, lines: usize) -> Vec<String> {
     all[all.len().saturating_sub(lines)..].to_vec()
 }
 
-/// A pane's screen and the last `history` lines above it, with colours,
+/// A pane's screen and the last `history` lines above it, with colors,
 /// without the blank lines at the end. Reading only.
 pub fn screen(pane: &str, history: usize) -> Vec<String> {
     let start = format!("-{history}");
@@ -215,7 +215,7 @@ fn apply_sgr(params: &str, dim: &mut bool, inverse: &mut bool) {
             "22" => *dim = false,
             "7" => *inverse = true,
             "27" => *inverse = false,
-            // A colour's own numbers are not attributes.
+            // A color's own numbers are not attributes.
             "38" | "48" | "58" => match codes.next() {
                 Some("5") => drop(codes.next()),
                 Some("2") => drop(codes.nth(2)),
@@ -327,7 +327,7 @@ mod tests {
         let codex = [RULE, "\x1b[1m\x1b[39m›\x1b[0m \x1b[2mAsk Codex\x1b[0m", RULE, "status"];
         assert_eq!(composer_of(&codex, SIGNS).as_deref(), Some(""));
         assert_eq!(composer_of(&[RULE, "\x1b[94m>\x1b[39m", RULE], SIGNS).as_deref(), Some(""));
-        // A draft, over two lines; the 2 in a colour does not make it dim.
+        // A draft, over two lines; the 2 in a color does not make it dim.
         let draft = [RULE, "\x1b[38;2;2;2;2m❯ half a", "  thought\x1b[39m", RULE, ""];
         assert_eq!(composer_of(&draft, SIGNS).as_deref(), Some("half a\nthought"));
         // The attributes of a line above carry over.

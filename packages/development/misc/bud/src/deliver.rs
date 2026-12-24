@@ -31,7 +31,8 @@ pub enum Status {
     Unconfirmed,
     /// Nothing was pasted.
     Refused,
-    Cancelled,
+    #[serde(alias = "cancelled")] // as journals had it at first
+    Canceled,
     /// bud stopped in the middle of it.
     Unknown,
 }
@@ -159,7 +160,7 @@ impl Deliveries {
 
     /// Stop a delivery that has not pasted anything yet.
     pub fn cancel(&self, id: &str) -> Option<Delivery> {
-        let _ = self.set(id, Status::Cancelled, "", Some(Status::Waiting));
+        let _ = self.set(id, Status::Canceled, "", Some(Status::Waiting));
         self.get(id)
     }
 
@@ -193,13 +194,13 @@ impl Deliveries {
             }
             std::thread::sleep(Duration::from_millis(500));
             if self.get(id).is_none_or(|d| d.status != Status::Waiting) {
-                return Ok((Status::Cancelled, String::new()));
+                return Ok((Status::Canceled, String::new()));
             }
         };
 
         // On disk before the paste: after a crash here, a retry must not paste again.
         if !self.set(id, Status::Delivering, "", Some(Status::Waiting))? {
-            return Ok((Status::Cancelled, String::new()));
+            return Ok((Status::Canceled, String::new()));
         }
         let buffer = tmux::load_buffer(text)?;
         if !agent.guarded(&format!("paste-buffer -p -d -b {buffer} -t '{}'", agent.pane))? {

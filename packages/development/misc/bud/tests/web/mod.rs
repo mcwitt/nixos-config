@@ -125,7 +125,7 @@ fn new_id() -> String {
 #[test]
 fn web_refuses_strangers() {
     let env = Env::with_fakes();
-    let web = env.web(&["--origin", "https://phone.example"]);
+    let web = env.web(&["--origin", "https://phone.example", "--label", "work", "--color", "blue"]);
     let host = format!("Host: 127.0.0.1:{}\r\n", web.port);
     let auth = format!("Authorization: Bearer {}\r\n", web.token);
     let status = |r: String| web.raw(&r).0;
@@ -134,6 +134,10 @@ fn web_refuses_strangers() {
     let (code, head, body) = web.raw(&format!("GET / HTTP/1.1\r\n{host}\r\n"));
     assert_eq!(code, 200);
     assert!(head.contains("default-src 'none'") && !body.contains(&web.token), "{head}");
+    assert!(body.contains("<title>bud work</title>") && body.contains("data-color=\"blue\"") && !body.contains("{{"), "{body}");
+    let manifest: Value = serde_json::from_str(&web.raw(&format!("GET /manifest.webmanifest HTTP/1.1\r\n{host}\r\n")).2).unwrap();
+    assert_eq!(manifest["short_name"], "bud work");
+    assert!(err(&env.bud(&["web", "--label", "<b>"])).contains("letters"));
     let (code, head, _) = web.raw(&format!("GET /api/sessions HTTP/1.1\r\n{host}{auth}\r\n"));
     assert_eq!(code, 200);
     assert!(head.contains("Cache-Control: no-store"), "{head}");
@@ -382,9 +386,9 @@ fn web_waits_for_the_desktop() {
     assert_eq!(web.get(&format!("delivery?id={id}")).1["status"], "waiting");
     let other = json!({"id": new_id(), "instance": instance, "text": "x"});
     assert_eq!(web.post("send", other).0, 409);
-    assert_eq!(web.post("cancel", json!({"id": id})).1["status"], "cancelled");
+    assert_eq!(web.post("cancel", json!({"id": id})).1["status"], "canceled");
     std::thread::sleep(Duration::from_millis(800));
-    assert_eq!(web.finish(&id)["status"], "cancelled");
+    assert_eq!(web.finish(&id)["status"], "canceled");
     assert!(env.submitted("cl").is_empty());
     let screen = env.tmux(&["capture-pane", "-p", "-t", "=cl:"]);
     assert!(!screen.contains("later"), "{screen}");

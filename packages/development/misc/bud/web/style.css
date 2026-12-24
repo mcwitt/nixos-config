@@ -12,6 +12,15 @@
     --term: #0f100d;
   }
 }
+/* One color for each server, to tell them apart (--color). */
+[data-color=blue] { --accent: #2b62a8; }
+[data-color=amber] { --accent: #8a5a00; }
+[data-color=violet] { --accent: #6f46ab; }
+@media (prefers-color-scheme: dark) {
+  [data-color=blue] { --accent: #7fb0ee; --on-accent: #0c1a2c; }
+  [data-color=amber] { --accent: #e6b35c; --on-accent: #281a02; }
+  [data-color=violet] { --accent: #c3a1ee; --on-accent: #1e1030; }
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); }
@@ -42,6 +51,7 @@ code { font-family: var(--mono); font-size: .9em; }
 
 #list-pane > header { display: flex; align-items: center; justify-content: space-between; padding: calc(10px + env(safe-area-inset-top)) 6px 6px 16px; }
 #list-pane h1 { font-size: 24px; letter-spacing: -.01em; }
+.label { color: var(--accent); }
 #list-pane .scroll { flex: 1; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 #needs { margin: 4px 12px 10px; padding: 10px 12px; border-radius: 10px; background: var(--alert-bg); color: var(--alert); }
 #needs p { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
@@ -72,6 +82,7 @@ code { font-family: var(--mono); font-size: .9em; }
 #back-count { font-size: 13px; font-weight: 700; vertical-align: 5px; margin-left: 4px; padding: 1px 7px; border-radius: 9px; background: var(--alert-bg); color: var(--alert); }
 #who { flex: 1; min-width: 0; }
 #name { font-size: 17px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#meta b { color: var(--accent); }
 #meta { color: var(--soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #state { font-size: 13px; font-weight: 600; white-space: nowrap; }
 #views { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 8px 12px; }

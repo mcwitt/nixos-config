@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-app="{{app}}" data-label="{{label}}" data-color="{{color}}">
 <head>
 <meta charset="utf-8">
-<title>bud</title>
+<title>{{app}}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#161714" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="bud">
+<meta name="apple-mobile-web-app-title" content="{{app}}">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -20,7 +20,7 @@
 
 <main id="login" hidden>
   <form id="login-form">
-    <h1>bud</h1>
+    <h1>{{app}}</h1>
     <p>Run <code>bud web --link</code> on the computer and open the link it prints, or paste the link or its token here.</p>
     <p class="hint">An app added to the home screen signs in on its own: paste the link once more there.</p>
     <label for="token">Link or token</label>
@@ -34,7 +34,7 @@
   <p id="offline" role="status" hidden>No connection to bud. Trying again…</p>
   <nav id="list-pane" aria-label="Sessions">
     <header>
-      <h1>Sessions</h1>
+      <h1>Sessions <span class="label">{{label}}</span></h1>
       <button id="sign-out" class="quiet">Sign out</button>
     </header>
     <div class="scroll">
