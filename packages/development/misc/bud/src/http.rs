@@ -3,11 +3,29 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 const MAX_HEAD: usize = 16 << 10;
 const MAX_BODY: usize = 256 << 10;
 const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A connection, from TCP or from a Unix socket.
+pub trait Stream: Read + Write + Send {
+    fn timeouts(&self, read: Duration, write: Duration);
+}
+
+impl Stream for TcpStream {
+    fn timeouts(&self, read: Duration, write: Duration) {
+        let _ = (self.set_read_timeout(Some(read)), self.set_write_timeout(Some(write)));
+    }
+}
+
+impl Stream for UnixStream {
+    fn timeouts(&self, read: Duration, write: Duration) {
+        let _ = (self.set_read_timeout(Some(read)), self.set_write_timeout(Some(write)));
+    }
+}
 
 pub struct Request {
     pub method: String,
@@ -37,7 +55,7 @@ pub struct Response {
 
 /// Read one request. The error is the status to answer with, or None when
 /// the connection is not worth an answer.
-pub fn read(stream: &mut TcpStream) -> Result<Request, Option<u16>> {
+pub fn read(stream: &mut dyn Stream) -> Result<Request, Option<u16>> {
     let deadline = Instant::now() + TIMEOUT;
     let mut data = Vec::new();
     let head_end = loop {
@@ -101,12 +119,12 @@ pub fn read(stream: &mut TcpStream) -> Result<Request, Option<u16>> {
     Ok(Request { method, path, query, headers, body })
 }
 
-fn more(stream: &mut TcpStream, data: &mut Vec<u8>, deadline: Instant) -> Result<(), Option<u16>> {
+fn more(stream: &mut dyn Stream, data: &mut Vec<u8>, deadline: Instant) -> Result<(), Option<u16>> {
     let left = deadline.saturating_duration_since(Instant::now());
     if left.is_zero() {
         return Err(None);
     }
-    let _ = stream.set_read_timeout(Some(left));
+    stream.timeouts(left, TIMEOUT);
     let mut buf = [0; 8192];
     match stream.read(&mut buf) {
         Ok(n) if n > 0 => data.extend_from_slice(&buf[..n]),
@@ -136,7 +154,7 @@ fn decode(s: &str) -> Option<String> {
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; \
 manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-pub fn write(stream: &mut TcpStream, r: &Response) {
+pub fn write(stream: &mut dyn Stream, r: &Response) {
     let reason = match r.status {
         200 => "OK",
         202 => "Accepted",
@@ -161,6 +179,6 @@ pub fn write(stream: &mut TcpStream, r: &Response) {
         r.body.len(),
         if r.cache { "no-cache" } else { "no-store" },
     );
-    let _ = stream.set_write_timeout(Some(TIMEOUT));
+    stream.timeouts(TIMEOUT, TIMEOUT);
     let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&r.body));
 }

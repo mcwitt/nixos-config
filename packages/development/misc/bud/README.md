@@ -13,7 +13,7 @@ bud web --link    # prints the sign-in link again
 
 In a terminal, `bud web` prints a sign-in link. Open it in a browser on the
 same computer. Nothing starts `bud web` by itself, and it listens on
-127.0.0.1 only.
+127.0.0.1 only, or on a Unix socket.
 
 - **Sessions**: every tmux session in which an agent runs, whether or not bud
   launched it, as a tree with state, harness and time since the last activity.
@@ -76,12 +76,23 @@ agents instructions, which amounts to running commands as you. Keep the link pri
 
 ### From a phone
 
-The server stays on 127.0.0.1, so a phone needs an HTTPS proxy on the same
+The server stays on this computer, so a phone needs an HTTPS proxy on the same
 computer that only you can reach. Name its address, and use the link that is
 printed for it:
 
 ```bash
 bud web --origin https://host.example
+```
+
+Print that link again with `bud web --link --origin https://host.example`.
+
+Where other people or programs have accounts on the computer, use a socket and
+not a port: while `bud web` is stopped, any account can take its port and
+receive the token. The directory must let only you create files, and only the
+proxy enter:
+
+```bash
+bud web --socket /run/bud-web/bud.sock --origin https://host.example
 ```
 
 Setting up such a proxy gives that network access to this service: decide on it

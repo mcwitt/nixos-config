@@ -170,6 +170,45 @@ fn web_refuses_strangers() {
 }
 
 #[test]
+fn web_serves_a_proxy_on_a_socket() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let env = Env::with_fakes();
+    env.fake("cl", "claude", &[]);
+    let path = env.dir.join("web.sock");
+    let arg = path.display().to_string();
+    assert!(err(&env.bud(&["web", "--socket", &arg])).contains("--origin"));
+    std::fs::write(&path, "a file").unwrap();
+    assert!(err(&env.bud(&["web", "--socket", &arg, "--origin", "https://phone.example"])).contains("listening on"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "a file");
+    std::fs::remove_file(&path).unwrap();
+
+    // A socket left by an earlier run is replaced.
+    drop(UnixListener::bind(&path).unwrap());
+    let args = ["web", "--socket", &arg, "--origin", "https://phone.example"];
+    let mut child = env.cmd(BUD).args(args).stdout(Stdio::null()).spawn().unwrap();
+    env.wait_for(|| UnixStream::connect(&path).is_ok());
+    let token = std::fs::read_to_string(env.dir.join("state/web/token")).unwrap();
+    let get = |host: &str, token: &str| {
+        let mut s = UnixStream::connect(&path).unwrap();
+        write!(s, "GET /api/sessions HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    };
+    let good = get("phone.example", &token);
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    let (stranger, local) = (get("phone.example", "x"), get("127.0.0.1:8788", &token));
+    let links = ok(&env.bud(&["web", "--link", "--origin", "https://phone.example"]));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(good.starts_with("HTTP/1.1 200") && good.contains("\"name\":\"cl\""), "{good}");
+    assert_eq!(mode, 0o660);
+    assert!(stranger.starts_with("HTTP/1.1 401") && local.starts_with("HTTP/1.1 421"), "{stranger}{local}");
+    assert_eq!(links, format!("sign in: https://phone.example/#token={token}\n"));
+}
+
+#[test]
 fn web_lists_agents_and_nothing_else() {
     let env = Env::with_fakes();
     env.fake("main", "claude", &[]);

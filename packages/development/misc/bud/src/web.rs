@@ -1,7 +1,7 @@
 //! `bud web`: a page for a phone or a browser that shows the agent sessions
 //! and sends them messages.
 //!
-//! It listens on the loopback address only. Every request for data needs the
+//! It listens on the loopback address only, or on a Unix socket. Every request for data needs the
 //! token, in a header that no other site can make a browser send. The files of
 //! the page itself hold nothing private. There is no endpoint for keys,
 //! commands, files or approvals, and nothing about requests is logged.
@@ -9,7 +9,7 @@
 use crate::agents::{self, Agent};
 use crate::deliver::{Deliveries, Reject};
 use crate::history::{self, Page};
-use crate::http::{self, Request, Response};
+use crate::http::{self, Request, Response, Stream};
 use crate::record::{self, now};
 use crate::redact::redact;
 use crate::tmux;
@@ -17,8 +17,9 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{IsTerminal, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::net::{Ipv4Addr, TcpListener};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -31,6 +32,9 @@ pub struct WebArgs {
     /// The port on 127.0.0.1; 0 picks a free one
     #[arg(long, default_value_t = 8788)]
     port: u16,
+    /// Listen on this Unix socket and on no port, for a proxy. Its group can connect if it can enter the directory
+    #[arg(long, value_name = "PATH", conflicts_with = "port", requires = "origin")]
+    socket: Option<PathBuf>,
     /// Also accept requests for this origin, as from an HTTPS proxy on this machine, such as https://host.example
     #[arg(long, value_name = "URL")]
     origin: Vec<String>,
@@ -114,7 +118,9 @@ pub fn web(args: WebArgs) -> Result<i32> {
     let link = |base: &str, token: &str| println!("sign in: {base}/#token={token}");
     if args.link {
         let token = token(args.new_token)?;
-        link(&format!("http://127.0.0.1:{}", args.port), &token);
+        if extra.is_empty() {
+            link(&format!("http://127.0.0.1:{}", args.port), &token);
+        }
         extra.iter().for_each(|(_, o)| link(o, &token));
         if args.new_token {
             println!("a `bud web` that is running keeps the old token until it restarts");
@@ -129,26 +135,40 @@ pub fn web(args: WebArgs) -> Result<i32> {
     }
     let token = token(args.new_token)?;
     let deliveries = Arc::new(Deliveries::load()?);
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).with_context(|| format!("listening on 127.0.0.1:{}", args.port))?;
-    let port = listener.local_addr()?.port();
-    let mut hosts = vec![format!("127.0.0.1:{port}"), format!("localhost:{port}")];
-    let mut origins: Vec<String> = hosts.iter().map(|h| format!("http://{h}")).collect();
-    println!("bud web: http://127.0.0.1:{port} (this machine only)");
-    if std::io::stdout().is_terminal() {
-        link(&origins[0], &token);
-        extra.iter().for_each(|(_, o)| link(o, &token));
-    } else {
-        // Standard output can be a log, and the link is a credential.
-        println!("`bud web --link --port {port}` prints the sign-in link");
-    }
+    let (mut hosts, mut origins) = (vec![], vec![]);
+    let listener = match &args.socket {
+        Some(path) => {
+            println!("bud web: {}", path.display());
+            Listener::Unix(bind_socket(path)?)
+        }
+        None => {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).with_context(|| format!("listening on 127.0.0.1:{}", args.port))?;
+            let port = listener.local_addr()?.port();
+            println!("bud web: http://127.0.0.1:{port} (this machine only)");
+            hosts.extend([format!("127.0.0.1:{port}"), format!("localhost:{port}")]);
+            origins.extend(hosts.iter().map(|h| format!("http://{h}")));
+            Listener::Tcp(listener)
+        }
+    };
+    let local = origins.first().cloned();
     for (host, origin) in extra {
         hosts.push(host);
         origins.push(origin);
     }
+    if std::io::stdout().is_terminal() {
+        let named = origins.iter().filter(|o| !o.starts_with("http:"));
+        local.iter().chain(named).for_each(|o| link(o, &token));
+    } else {
+        // Standard output can be a log, and the link is a credential.
+        match &args.socket {
+            Some(_) => println!("`bud web --link --origin {}` prints the sign-in link", origins[0]),
+            None => println!("`bud web --link --port {}` prints the sign-in link", hosts[0].rsplit(':').next().unwrap_or("")),
+        }
+    }
     let app = Arc::new(App { token, hosts, origins, deliveries });
     let open = Arc::new(AtomicUsize::new(0));
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else {
+    loop {
+        let Ok(stream) = listener.accept() else {
             std::thread::sleep(Duration::from_millis(50));
             continue;
         };
@@ -162,7 +182,30 @@ pub fn web(args: WebArgs) -> Result<i32> {
             serve(&app, stream);
         });
     }
-    Ok(0)
+}
+
+enum Listener {
+    Tcp(TcpListener),
+    Unix(UnixListener),
+}
+
+impl Listener {
+    fn accept(&self) -> std::io::Result<Box<dyn Stream>> {
+        Ok(match self {
+            Listener::Tcp(l) => Box::new(l.accept()?.0),
+            Listener::Unix(l) => Box::new(l.accept()?.0),
+        })
+    }
+}
+
+/// Replaces a socket that an earlier run left behind, and nothing else.
+fn bind_socket(path: &Path) -> Result<UnixListener> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
+        std::fs::remove_file(path)?;
+    }
+    let listener = UnixListener::bind(path).with_context(|| format!("listening on {}", path.display()))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
+    Ok(listener)
 }
 
 /// Counts a connection until it is dropped, on a panic too.
@@ -174,13 +217,13 @@ impl Drop for Slot {
     }
 }
 
-fn serve(app: &App, mut stream: TcpStream) {
-    let response = match http::read(&mut stream) {
+fn serve(app: &App, mut stream: Box<dyn Stream>) {
+    let response = match http::read(&mut *stream) {
         Ok(request) => respond(app, &request),
         Err(Some(status)) => fail(status, "The request is not valid."),
         Err(None) => return,
     };
-    http::write(&mut stream, &response);
+    http::write(&mut *stream, &response);
 }
 
 fn reply(status: u16, body: Value) -> Response {
