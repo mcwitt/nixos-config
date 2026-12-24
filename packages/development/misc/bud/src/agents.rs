@@ -186,6 +186,10 @@ pub fn find(instance: &str) -> Option<Agent> {
     scan().into_iter().find(|a| a.instance == instance)
 }
 
+fn all(checks: Vec<String>) -> String {
+    checks.into_iter().reduce(|a, b| format!("#{{&&:{a},{b}}}")).unwrap_or_default()
+}
+
 impl Agent {
     /// Why this agent cannot take a message now, from what `scan` read.
     pub fn refusal(&self) -> Option<&'static str> {
@@ -209,21 +213,34 @@ impl Agent {
         tmux::composer(&tmux::screen(&self.pane, 0), self.adapter?.composer()?)
     }
 
+    /// tmux conditions that hold while this pane is the same instance.
+    fn same(&self) -> Vec<String> {
+        let mut server = self.info.server.split('.');
+        vec![
+            format!("#{{==:#{{pid}},{}}}", server.next().unwrap_or("")),
+            format!("#{{==:#{{start_time}},{}}}", server.next().unwrap_or("")),
+            format!("#{{==:#{{session_id}},{}}}", self.info.session_id),
+            // tmux gives a dead pane no useful PID.
+            if self.dead { "#{==:#{pane_dead},1}".into() } else { format!("#{{==:#{{pane_pid}},{}}}", self.pane_pid) },
+        ]
+    }
+
+    /// End its tmux session; false if the pane is not the same instance.
+    pub fn kill_session(&self) -> anyhow::Result<bool> {
+        let then = format!("display-message -p yes ; kill-session -t '{}'", self.info.session_id);
+        let out = tmux::run(&["if-shell", "-F", "-t", &self.pane, &all(self.same()), &then, "display-message -p no"])?;
+        Ok(out.trim() == "yes")
+    }
+
     /// A tmux format that is true while this pane is the same instance, takes
     /// keys, and meets `more`. tmux evaluates it together with the command it
     /// guards, so nothing can come between.
     fn guard(&self, more: &[String]) -> String {
-        let mut server = self.info.server.split('.');
-        let checks = [
-            format!("#{{==:#{{pid}},{}}}", server.next().unwrap_or("")),
-            format!("#{{==:#{{start_time}},{}}}", server.next().unwrap_or("")),
-            format!("#{{==:#{{session_id}},{}}}", self.info.session_id),
-            format!("#{{==:#{{pane_pid}},{}}}", self.pane_pid),
-            "#{==:#{pane_dead},0}".into(),
-            "#{==:#{pane_in_mode},0}".into(),
-            "#{==:#{pane_input_off},0}".into(),
-        ];
-        checks.into_iter().chain(more.iter().cloned()).reduce(|a, b| format!("#{{&&:{a},{b}}}")).unwrap()
+        let takes_keys = ["#{==:#{pane_dead},0}", "#{==:#{pane_in_mode},0}", "#{==:#{pane_input_off},0}"];
+        let mut checks = self.same();
+        checks.extend(takes_keys.map(String::from));
+        checks.extend_from_slice(more);
+        all(checks)
     }
 
     /// Run a tmux command on the pane if it can take typed text; false if not.

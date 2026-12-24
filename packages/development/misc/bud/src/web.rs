@@ -7,6 +7,7 @@
 //! commands, files or approvals, and nothing about requests is logged.
 
 use crate::agents::{self, Agent};
+use crate::closing;
 use crate::deliver::{Deliveries, Reject};
 use crate::history::{self, Page};
 use crate::http::{self, Request, Response, Stream};
@@ -309,6 +310,15 @@ fn respond(app: &App, r: &Request) -> Response {
         ("GET", "/api/delivery") => delivery(app, r.param("id").unwrap_or("")),
         ("POST", "/api/send") => send(app, r),
         ("POST", "/api/trust") => answer_trust(r),
+        ("GET", "/api/closing") => match closing::facts(r.param("instance").unwrap_or("")) {
+            Ok(f) => {
+                let rev = f.rev();
+                reply(200, json!({ "facts": f, "rev": rev }))
+            }
+            Err(why) => fail(409, &why),
+        },
+        ("POST", "/api/close") => close(r),
+        ("POST", "/api/resume") => resume(r),
         ("POST", "/api/cancel") => match body(r).and_then(|b| app.deliveries.cancel(b["id"].as_str()?)) {
             Some(d) => reply(200, json!(d)),
             None => fail(404, "There is no such delivery."),
@@ -375,6 +385,7 @@ fn summary(a: &Agent, question: Option<Question>) -> Value {
         "title": one_line(title, 120),
         "brief": rec.filter(|r| !r.adopted).and_then(|r| r.brief.as_deref()).map(|b| one_line(b, 160)),
         "refusal": refusal,
+        "closable": closing::refusal(a).is_none(),
         "trust": question,
     })
 }
@@ -410,6 +421,25 @@ fn delivery(app: &App, id: &str) -> Response {
     match app.deliveries.get(id) {
         Some(d) => reply(200, json!(d)),
         None => fail(404, "There is no such delivery."),
+    }
+}
+
+fn close(r: &Request) -> Response {
+    let Some(b) = body(r) else { return fail(400, "The request is not JSON.") };
+    let (Some(instance), Some(rev)) = (b["instance"].as_str(), b["rev"].as_str()) else {
+        return fail(400, "The request needs instance and rev.");
+    };
+    match closing::close(instance, rev) {
+        Ok(leftover) => reply(200, json!({ "leftover": leftover })),
+        Err(why) => fail(409, &why),
+    }
+}
+
+fn resume(r: &Request) -> Response {
+    let Some(b) = body(r) else { return fail(400, "The request is not JSON.") };
+    match closing::resume(b["name"].as_str().unwrap_or("")) {
+        Ok(warning) => reply(200, json!({ "warning": warning.map(|w| redact(&w)) })),
+        Err(why) => fail(409, &why),
     }
 }
 

@@ -486,3 +486,61 @@ fn web_answers_the_trust_question() {
     env.wait_for(|| web.session("perm")["state"] == "input");
     assert!(web.session("perm")["trust"].is_null());
 }
+
+#[test]
+fn web_closes_and_resumes_a_session() {
+    let env = Env::with_fakes();
+    let web = env.web(&[]);
+    let repo = env.dir.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    assert!(env.cmd("git").args(["init", "-q"]).current_dir(&repo).status().unwrap().success());
+    let launch = |from: &str, name: &str, dir: &str| ok(&env.bud_in(from, &["launch", name, "--harness", "claude", "--dir", dir, "--share", "--brief", &env.brief("hi")]));
+    env.fake("root", "claude", &[]);
+    launch("root", "job", &repo.display().to_string());
+    launch("job", "kid", &env.dir.join("work").display().to_string());
+    let facts = |i: &str| web.get(&format!("closing?instance={i}"));
+    let close = |i: &str, rev: &Value| web.post("close", json!({"instance": i, "rev": rev}));
+
+    // Not one that bud did not launch, though it has a record as a parent.
+    let root = web.session("root");
+    assert_eq!(root["closable"], false);
+    assert_eq!(facts(root["instance"].as_str().unwrap()).0, 409);
+    assert_eq!(close(root["instance"].as_str().unwrap(), &json!("false.false.kid")).0, 409);
+
+    let old = web.instance("job");
+    let (_, seen) = facts(&old);
+    assert_eq!(seen["facts"], json!({"working": false, "changes": 0, "children": ["kid"], "attached": false}));
+    // What the user saw no longer holds.
+    std::fs::write(repo.join("new"), "x").unwrap();
+    assert_eq!(close(&old, &seen["rev"]).0, 409);
+    assert!(!web.session("job").is_null());
+    let (_, seen) = facts(&old);
+    assert_eq!(seen["facts"]["changes"], 1);
+    assert_eq!(web.post("resume", json!({"name": "job"})).0, 409, "it is live");
+    assert_eq!(close(&old, &seen["rev"]), (200, json!({"leftover": 0})));
+    assert!(web.session("job").is_null() && !web.session("kid").is_null() && !web.session("root").is_null());
+    assert!(env.record("job")["closed_at"].is_u64());
+    assert!(repo.join("new").exists());
+
+    let (code, body) = web.post("resume", json!({"name": "job"}));
+    assert_eq!((code, &body["warning"]), (200, &Value::Null), "{body}");
+    let new = web.instance("job");
+    assert_ne!(new, old);
+    // The old page cannot close the new run.
+    assert_eq!(close(&old, &seen["rev"]).0, 409);
+    assert_eq!(web.instance("job"), new);
+    for name in ["root", "none", "../sessions/job", "x; touch y", ""] {
+        assert_eq!(web.post("resume", json!({"name": name})).0, 409, "{name}");
+    }
+
+    // A crashed agent leaves its pane, which can be closed too.
+    env.tmux(&["send-keys", "-t", "job", "x"]);
+    let pid = env.tmux(&["display-message", "-p", "-t", "job:", "#{pane_pid}"]);
+    assert!(Command::new("kill").args(["-9", pid.trim()]).status().unwrap().success());
+    env.wait_for(|| web.session("job")["state"].as_str().is_some_and(|s| s.starts_with("exited")));
+    let dead = web.instance("job");
+    let (_, seen) = facts(&dead);
+    let start = Instant::now();
+    assert_eq!(close(&dead, &seen["rev"]).0, 200);
+    assert!(start.elapsed() < Duration::from_secs(3) && web.session("job").is_null());
+}

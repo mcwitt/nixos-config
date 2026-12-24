@@ -63,6 +63,14 @@ canceled. The page shows what became of each message:
 
 A slash command is sent like any message, and can change the agent's settings.
 
+### Closing a session
+
+*Close…* in a session that bud launched first says what it would interrupt: a
+turn in progress, uncommitted changes, sessions it launched, someone at the
+desktop. It then closes that one session, as `bud close` does: files stay, and
+child sessions stay open. *Resume* on the same screen starts it again; later, use
+`bud resume`. Sessions that bud did not launch can only be closed at the desktop.
+
 ### Trusting a folder
 
 An agent that starts in a new folder asks whether you trust it. For Claude Code,

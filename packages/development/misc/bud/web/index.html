@@ -59,9 +59,12 @@
         <button role="tab" id="tab-live" aria-controls="live">Live</button>
         <button role="tab" id="tab-history" aria-controls="history">History</button>
       </div>
-      <button id="wrap" class="quiet" aria-pressed="true">Wrap</button>
+      <span>
+        <button id="wrap" class="quiet" aria-pressed="true">Wrap</button>
+        <button id="end" class="quiet" aria-haspopup="dialog">Close…</button>
+      </span>
     </div>
-    <div id="gone" role="alert" hidden><span></span> <button id="reopen">Open it</button></div>
+    <div id="gone" role="alert" hidden><span></span> <button id="reopen">Open it</button> <button id="revive">Resume</button></div>
     <div id="stage">
       <div id="live" class="scroll term" role="tabpanel" aria-labelledby="tab-live" tabindex="0"></div>
       <div id="history" class="scroll" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden>
@@ -71,6 +74,15 @@
       </div>
       <button id="latest" hidden>Latest ↓</button>
     </div>
+    <dialog id="closing" aria-labelledby="closing-title">
+      <h2 id="closing-title"></h2>
+      <ul id="closing-facts"></ul>
+      <p id="closing-status" role="status"></p>
+      <div>
+        <button id="closing-no">Keep it open</button>
+        <button id="closing-yes" class="danger">Close session</button>
+      </div>
+    </dialog>
     <form id="composer">
       <div id="old-draft" hidden>
         <p>Unsent draft from an earlier run of this session:</p>

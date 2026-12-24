@@ -4,6 +4,7 @@
 
 mod adapter;
 mod agents;
+mod closing;
 mod deliver;
 mod git;
 mod history;
@@ -724,7 +725,8 @@ fn close(name: &str, subtree: bool) -> Result<i32> {
 fn close_one(world: &World, name: &str, socket: &str) -> Result<()> {
     let dir = world.snap.sessions.get(name).map(|s| s.path.clone());
     let panes: HashSet<String> = world.snap.session_panes(name).iter().map(|p| p.id.clone()).collect();
-    let pids: Vec<u32> = world.snap.session_panes(name).iter().map(|p| p.pid).collect();
+    // A dead pane has no process: its PID is 0, the ancestor of all.
+    let pids: Vec<u32> = world.snap.session_panes(name).iter().filter(|p| !p.dead && p.pid > 0).map(|p| p.pid).collect();
     let procs = if procs::SUPPORTED { procs::descendants(&pids) } else { HashSet::new() };
     tmux::run(&["kill-session", "-t", &format!("={name}")])?;
     // Return only once the agent has exited, so that a resume right after

@@ -348,17 +348,113 @@ function drawHead(gone) {
   if ($("state").textContent !== text) $("state").textContent = text;
   $("state").className = cls;
   $("gone").hidden = !gone;
+  $("end").hidden = gone || !s.closable;
   if (gone) {
     const next = sessions.find((x) => x.name === s.name);
+    const ended = closed.get(s.instance);
     $("gone").firstElementChild.textContent = next
       ? "This run of the session ended, and another one started under the same name."
-      : "This session ended or restarted.";
+      : ended || "This session ended or restarted.";
     $("reopen").hidden = !next;
+    $("revive").hidden = !ended || !!next;
     $("reopen").onclick = () => open(next.instance, true);
   }
   current.gone = gone;
   drawComposer();
 }
+
+// ------------------------------------------------------------- ending a session
+
+// What to say about the sessions that this page closed, by instance.
+const closed = new Map();
+let ending = null; // {instance, name, rev} of the open dialog
+const plural = (n, one, many) => (n === 1 ? "1 " + one : n + " " + many);
+
+async function askToClose(why) {
+  const { instance, name } = current;
+  ending = { instance, name };
+  $("closing-title").textContent = `Close ${name}?`;
+  $("closing-facts").replaceChildren();
+  $("closing-status").textContent = "Checking…";
+  $("closing-yes").disabled = true;
+  if (!$("closing").open) $("closing").showModal();
+  try {
+    const { facts, rev } = await api("closing", { instance });
+    if (ending?.instance !== instance) return;
+    ending.rev = rev;
+    const kids = facts.children;
+    const says = [
+      facts.working && "The agent is still working. Its turn is lost.",
+      facts.changes && `${plural(facts.changes, "file has", "files have")} uncommitted changes. They stay on disk.`,
+      kids.length && `${plural(kids.length, "session it launched stays", "sessions it launched stay")} open: ${kids.join(", ")}.`,
+      facts.attached && "It is open at the desktop.",
+      "You can resume it later.",
+    ];
+    $("closing-facts").replaceChildren(...says.filter(Boolean).map((t) => el("li", "", t)));
+    $("closing-status").textContent = why || "";
+    $("closing-yes").disabled = false;
+  } catch (e) {
+    failed(e);
+    if (ending?.instance === instance) $("closing-status").textContent = e instanceof HttpError ? e.message : "No answer from bud.";
+  }
+}
+
+async function endSession() {
+  const { instance, name, rev } = ending;
+  $("closing-yes").disabled = true;
+  $("closing-status").textContent = "Closing…";
+  try {
+    const { leftover } = await api("close", null, { instance, rev });
+    closed.set(instance, "You closed this session." + (leftover ? ` ${plural(leftover, "process it started still runs", "processes it started still run")}.` : ""));
+  } catch (e) {
+    failed(e);
+    if (ending?.instance !== instance) return;
+    if (e instanceof HttpError && e.status === 409) return askToClose(e.message);
+    // It may have closed all the same; then offer to resume it.
+    closed.set(instance, "This session ended.");
+    $("closing-status").textContent = "No answer from bud. Look at whether the session is still there.";
+    return;
+  }
+  if (ending?.instance === instance) $("closing").close();
+  listRev = "";
+  pollList();
+}
+
+async function revive() {
+  const { instance, name } = current;
+  $("revive").disabled = true;
+  closed.set(instance, "Starting it again…");
+  drawHead(true);
+  try {
+    const { warning } = await api("resume", null, { name });
+    closed.delete(instance);
+    listRev = "";
+    const r = await api("sessions", {});
+    sessions = r.sessions;
+    drawList();
+    const next = sessions.find((s) => s.name === name);
+    if (next && current?.instance === instance) open(next.instance, true);
+    if (warning) $("offline").insertAdjacentElement("afterend", notice(warning));
+  } catch (e) {
+    failed(e);
+    closed.set(instance, e instanceof HttpError ? e.message : "No answer from bud. It may have started; look at the list.");
+  }
+  $("revive").disabled = false;
+  pollList();
+}
+
+function notice(text) {
+  const p = el("p", "notice", text + " (Tap to dismiss.)");
+  p.setAttribute("role", "status");
+  p.onclick = () => p.remove();
+  return p;
+}
+
+$("end").onclick = () => askToClose();
+$("closing-yes").onclick = endSession;
+$("closing-no").onclick = () => $("closing").close();
+$("closing").addEventListener("close", () => (ending = null));
+$("revive").onclick = revive;
 
 // ------------------------------------------------------------- open and close
 
@@ -382,6 +478,7 @@ function follow() {
   const found = sessions.find((s) => s.instance === instance);
   current = instance ? found || { instance, name: outbox[instance]?.name || drafts[instance]?.name || "Session", state: "-" } : null;
   $("app").classList.toggle("open", !!current);
+  if ($("closing").open) $("closing").close();
   $("live").replaceChildren();
   liveRev = "";
   resetHistory();

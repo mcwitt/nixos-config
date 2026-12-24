@@ -395,6 +395,11 @@ fn exits_keep_the_pane_and_resume_restarts() {
     let id = env.record("x")["session_id"].as_str().unwrap().to_string();
     ok(&env.bud(&["resume", "x"]));
     assert_eq!(env.argv("x"), ["--resume", &id]);
+
+    // A dead pane has no processes to wait for.
+    env.bud(&["launch", "y", "--brief", &env.brief("EXIT 3"), "--harness", "claude"]);
+    let out = ok(&env.bud(&["close", "y"]));
+    assert!(out.contains("closed y") && !out.contains("still running"), "{out}");
 }
 
 #[test]
