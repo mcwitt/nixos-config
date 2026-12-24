@@ -620,7 +620,9 @@ function drawComposer() {
     $("out-cancel").hidden = out.status !== "waiting";
     $("out-dismiss").hidden = PENDING.includes(out.status) || out.status === "submitted";
   }
-  const refusal = current.gone ? "" : current.refusal;
+  const asks = drawTrust();
+  $("entry").hidden = asks;
+  const refusal = current.gone || asks ? "" : current.refusal;
   $("refusal").hidden = !refusal;
   $("refusal").textContent = refusal || "";
   $("text").placeholder = "Message " + current.name;
@@ -644,6 +646,45 @@ function drawComposer() {
       drawComposer();
     };
   }
+}
+
+// The agent's question about its folder. Its buttons are made once for each
+// question, so that a redraw cannot swallow or redirect a tap.
+let asked = "";
+function drawTrust() {
+  const q = !current.gone && current.trust;
+  $("trust").hidden = !q;
+  if (!q) asked = "";
+  if (!q || asked === q.id) return !!q;
+  asked = q.id;
+  $("trust-text").textContent = q.text;
+  $("trust-status").textContent = "";
+  const { instance } = current;
+  $("trust-choices").replaceChildren(...q.choices.map((text, choice) => {
+    const b = el("button", "", text);
+    b.type = "button";
+    b.onclick = () => answerTrust(instance, q.id, choice);
+    return b;
+  }));
+  return true;
+}
+
+async function answerTrust(instance, question, choice) {
+  const say = (text, busy) => {
+    if (asked !== question) return;
+    $("trust-status").textContent = text;
+    for (const b of $("trust-choices").children) b.disabled = busy;
+  };
+  say("Answering…", true);
+  try {
+    await api("trust", null, { instance, question, choice });
+    say("Answered.", true);
+  } catch (e) {
+    failed(e);
+    say(e instanceof HttpError ? e.message : "No answer from bud. If the question still shows, choose again.", false);
+  }
+  pollLive();
+  pollList();
 }
 
 function putBack(text) {

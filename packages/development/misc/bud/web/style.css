@@ -125,6 +125,13 @@ code { font-family: var(--mono); font-size: .9em; }
 #entry { display: flex; gap: 8px; align-items: flex-end; }
 #text { flex: 1; min-width: 0; font: 16px/1.4 system-ui, sans-serif; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; resize: none; max-height: 38vh; }
 #send { min-height: 42px; }
+#trust { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+#trust-text { margin: 0; max-height: 34vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#trust-text::first-line { font-weight: bold; }
+#trust-choices { display: grid; gap: 6px; margin-top: 8px; }
+#trust-choices button { min-height: 44px; text-align: left; overflow-wrap: anywhere; }
+#trust-status { color: var(--soft); }
+#trust-status:empty { display: none; }
 #refusal { color: var(--soft); font-size: 14px; }
 #outgoing, #old-draft { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
 #outgoing.bad { border-color: var(--alert); }

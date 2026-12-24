@@ -13,6 +13,7 @@ mod record;
 mod redact;
 mod tmux;
 mod tree;
+mod trust;
 mod web;
 
 use adapter::Adapter;

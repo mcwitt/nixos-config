@@ -437,3 +437,52 @@ fn web_pages_through_history() {
     assert_eq!(p["kind"], "unavailable", "{p}");
     assert!(p["reason"].as_str().unwrap().contains("no session ID"), "{p}");
 }
+
+#[test]
+fn web_answers_the_trust_question() {
+    let env = Env::with_fakes();
+    let web = env.web(&[]);
+    let start = |name: &str, harness: &str, how: &str| {
+        let program = env.dir.join("bin").join(harness).display().to_string();
+        env.tmux(&["new-session", "-d", "-s", name, "-x", "100", "-y", "40", "-e", &format!("FAKE_TRUST={how}"), &program, "x"]);
+        env.wait_for(|| !web.session(name)["trust"].is_null());
+        web.session(name)
+    };
+    let answer = |s: &Value, choice: usize| web.post("trust", json!({"instance": s["instance"], "question": s["trust"]["id"], "choice": choice}));
+
+    for (harness, choice, label) in [
+        ("claude", 1, "Yes, I trust this folder"),
+        ("codex", 0, "1. Trust and continue"),
+        ("agy", 1, "No, exit"),
+        ("pi", 2, "Do not trust"),
+    ] {
+        let s = start(harness, harness, "1");
+        assert_eq!((&s["state"], &s["trust"]["choices"][choice]), (&json!("input"), &json!(label)));
+        let (_, live) = web.get(&format!("live?instance={}", s["instance"].as_str().unwrap()));
+        assert_eq!(live["session"]["trust"], s["trust"]);
+        // It takes no message meanwhile.
+        assert_eq!(web.send(s["instance"].as_str().unwrap(), "yes")["status"], "refused");
+        let (code, body) = answer(&s, choice);
+        assert_eq!(code, 200, "{harness}: {body}");
+        assert_eq!(env.submitted(harness), [json!({"trust": label})]);
+        // Asked again, as after a lost response, it presses nothing.
+        assert_eq!(answer(&s, choice).0, 409);
+        env.wait_for(|| web.session(harness)["state"] == "done");
+        assert!(web.session(harness)["trust"].is_null());
+        assert_eq!(env.submitted(harness).len(), 1);
+    }
+
+    // Nothing is chosen for another question or choice, or when the selection does not move.
+    let s = start("deaf", "claude", "deaf");
+    assert_eq!(web.post("trust", json!({"instance": s["instance"], "question": "0", "choice": 0})).0, 409);
+    assert_eq!(answer(&s, 9).0, 409);
+    let (code, body) = answer(&s, 1);
+    assert!(code == 409 && body["error"].as_str().unwrap().contains("did not move"), "{body}");
+    assert!(env.submitted("deaf").is_empty());
+
+    // Another dialog is not offered.
+    env.fake("perm", "claude", &[]);
+    assert_eq!(web.send(&web.instance("perm"), "/dialog")["status"], "submitted");
+    env.wait_for(|| web.session("perm")["state"] == "input");
+    assert!(web.session("perm")["trust"].is_null());
+}

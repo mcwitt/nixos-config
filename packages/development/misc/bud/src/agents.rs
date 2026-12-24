@@ -209,10 +209,10 @@ impl Agent {
         tmux::composer(&tmux::screen(&self.pane, 0), self.adapter?.composer()?)
     }
 
-    /// A tmux format that is true while this pane is the same instance and
-    /// can take typed text. tmux evaluates it together with the command it
+    /// A tmux format that is true while this pane is the same instance, takes
+    /// keys, and meets `more`. tmux evaluates it together with the command it
     /// guards, so nothing can come between.
-    fn guard(&self) -> String {
+    fn guard(&self, more: &[String]) -> String {
         let mut server = self.info.server.split('.');
         let checks = [
             format!("#{{==:#{{pid}},{}}}", server.next().unwrap_or("")),
@@ -222,17 +222,20 @@ impl Agent {
             "#{==:#{pane_dead},0}".into(),
             "#{==:#{pane_in_mode},0}".into(),
             "#{==:#{pane_input_off},0}".into(),
-            // Without it a newline in the text would submit early.
-            "#{==:#{bracket_paste_flag},1}".into(),
-            "#{!=:#{@agent_state},input}".into(),
         ];
-        checks.into_iter().reduce(|a, b| format!("#{{&&:{a},{b}}}")).unwrap()
+        checks.into_iter().chain(more.iter().cloned()).reduce(|a, b| format!("#{{&&:{a},{b}}}")).unwrap()
     }
 
-    /// Run a tmux command on the pane if its guard holds; false if not.
+    /// Run a tmux command on the pane if it can take typed text; false if not.
     pub fn guarded(&self, command: &str) -> anyhow::Result<bool> {
+        // Without bracketed paste a newline in the text would submit early.
+        self.guarded_by(&["#{==:#{bracket_paste_flag},1}".into(), "#{!=:#{@agent_state},input}".into()], command)
+    }
+
+    /// Run a tmux command on the pane if its guard with `more` holds; false if not.
+    pub fn guarded_by(&self, more: &[String], command: &str) -> anyhow::Result<bool> {
         let then = format!("{command} ; display-message -p yes");
-        let out = tmux::run(&["if-shell", "-F", "-t", &self.pane, &self.guard(), &then, "display-message -p no"])?;
+        let out = tmux::run(&["if-shell", "-F", "-t", &self.pane, &self.guard(more), &then, "display-message -p no"])?;
         Ok(out.trim() == "yes")
     }
 }

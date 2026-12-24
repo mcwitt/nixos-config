@@ -4,6 +4,9 @@
 //! transcript under $HOME, and reports its state to tmux. It logs each
 //! submitted message as a JSON line to `$STUB_LOG/<pane>.submitted`.
 //!
+//! With FAKE_TRUST set, it first asks whether to trust the folder and logs the
+//! choice; "deaf" makes it ignore the arrow keys.
+//!
 //! Messages with an effect: `/dialog` opens a prompt, `/deaf` stops the
 //! composer from showing what is typed, `/big` prints many lines, `/exit` ends it.
 
@@ -25,6 +28,8 @@ struct Fake {
     typed: String,
     dialog: bool,
     deaf: bool,
+    /// The selected choice while it asks about the folder.
+    trust: Option<usize>,
 }
 
 fn main() {
@@ -33,7 +38,7 @@ fn main() {
     let pane = std::env::var("TMUX_PANE").unwrap();
     let log = PathBuf::from(std::env::var("STUB_LOG").unwrap()).join(format!("{}.submitted", pane.trim_start_matches('%')));
     Command::new("stty").args(["raw", "-echo"]).status().unwrap();
-    let mut fake = Fake { harness, pane, log, transcript: None, _review: None, said: vec![], typed: String::new(), dialog: false, deaf: false };
+    let mut fake = Fake { harness, pane, log, transcript: None, _review: None, said: vec![], typed: String::new(), dialog: false, deaf: false, trust: None };
     fake.open_transcript();
     if fake.harness != "agy" {
         print!("\x1b[?1049h");
@@ -43,6 +48,11 @@ fn main() {
     for i in 0..turns {
         fake.say(true, &format!("question {i}"));
         fake.say(false, &format!("answer {i}"));
+    }
+    if std::env::var("FAKE_TRUST").is_ok() {
+        fake.trust = Some(0);
+        fake.draw();
+        return fake.read_keys();
     }
     fake.draw();
     fake.state(&std::env::var("FAKE_STATE").unwrap_or("done".into()));
@@ -117,7 +127,27 @@ impl Fake {
         }
     }
 
+    /// First line, sign, choices and key hints of this harness's question.
+    fn trust_prompt(&self) -> (&str, &str, Vec<&str>, &str) {
+        match self.harness.as_str() {
+            "claude" => ("Trust this folder?", "❯", vec!["No, exit", "Yes, I trust this folder"], "enter to confirm · esc to cancel"),
+            "codex" => ("Folder access", "›", vec!["1. Trust and continue", "2. Back to Agent Command Center"], "enter continue · esc back"),
+            "agy" => ("Accessing workspace:", ">", vec!["Yes, I trust this folder", "No, exit"], "↑/↓ Navigate · enter Confirm"),
+            _ => ("Trust project folder?", "→", vec!["Trust", "Trust (this session only)", "Do not trust"], "↑↓ navigate  enter select"),
+        }
+    }
+
     fn draw(&self) {
+        if let Some(selected) = self.trust {
+            let (first, sign, choices, hints) = self.trust_prompt();
+            let dir = std::env::current_dir().unwrap();
+            print!("\x1b[H\x1b[2J{first}\r\n{}\r\n\r\nFiles here can run code.\r\n\r\n", dir.display());
+            for (i, c) in choices.iter().enumerate() {
+                print!("{} {c}\r\n", if i == selected { sign } else { " " });
+            }
+            print!("\r\n{hints}\r\n");
+            return std::io::stdout().flush().unwrap();
+        }
         let rule = "─".repeat(60);
         let (sign, hint) = match self.harness.as_str() {
             "claude" => ("❯ ", "\x1b[2mTry \"fix lint errors\"\x1b[0m"),
@@ -163,6 +193,13 @@ impl Fake {
                         pasting = false;
                         self.draw();
                     }
+                    "\x1b[A" | "\x1b[B" if self.trust.is_some() => {
+                        if std::env::var("FAKE_TRUST").as_deref() != Ok("deaf") {
+                            let (at, last) = (self.trust.unwrap(), self.trust_prompt().2.len() - 1);
+                            self.trust = Some(if escape.ends_with('A') { at.saturating_sub(1) } else { last.min(at + 1) });
+                            self.draw();
+                        }
+                    }
                     e if e.len() < 6 && !(e.len() > 2 && e.ends_with(|c: char| c.is_ascii_alphabetic())) => continue,
                     _ => {}
                 }
@@ -188,6 +225,13 @@ impl Fake {
     }
 
     fn submit(&mut self) {
+        if let Some(i) = self.trust {
+            let event = json!({"trust": self.trust_prompt().2[i]});
+            let mut log = File::options().create(true).append(true).open(&self.log).unwrap();
+            writeln!(log, "{event}").unwrap();
+            self.trust = None;
+            return self.state("done");
+        }
         let text = std::mem::take(&mut self.typed);
         let event = if self.dialog { json!({"answered": text}) } else { json!({"text": text}) };
         let mut log = File::options().create(true).append(true).open(&self.log).unwrap();

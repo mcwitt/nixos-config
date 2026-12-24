@@ -13,6 +13,7 @@ use crate::http::{self, Request, Response, Stream};
 use crate::record::{self, now};
 use crate::redact::redact;
 use crate::tmux;
+use crate::trust::{self, Question};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -307,6 +308,7 @@ fn respond(app: &App, r: &Request) -> Response {
         ("GET", "/api/history") => with_agent(r, history),
         ("GET", "/api/delivery") => delivery(app, r.param("id").unwrap_or("")),
         ("POST", "/api/send") => send(app, r),
+        ("POST", "/api/trust") => answer_trust(r),
         ("POST", "/api/cancel") => match body(r).and_then(|b| app.deliveries.cancel(b["id"].as_str()?)) {
             Some(d) => reply(200, json!(d)),
             None => fail(404, "There is no such delivery."),
@@ -344,7 +346,17 @@ fn one_line(s: &str, max: usize) -> String {
     redact(&line.chars().filter(|c| !c.is_control()).take(max).collect::<String>())
 }
 
-fn summary(a: &Agent) -> Value {
+/// `question` is what the agent asks about its folder, if it does.
+fn summary(a: &Agent, question: Option<Question>) -> Value {
+    let (state, refusal) = match question {
+        Some(_) => ("input", Some("The agent waits for an answer about its folder.")),
+        None => (a.state.as_str(), a.refusal()),
+    };
+    let question = question.map(|q| json!({
+        "id": q.id,
+        "text": redact(&q.text),
+        "choices": q.choices.iter().map(|c| redact(c)).collect::<Vec<_>>(),
+    }));
     let rec = a.rec.as_ref();
     // Harnesses put a spinner or a status sign before the title.
     let title = a.info.title.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '/' && c != '~');
@@ -354,7 +366,7 @@ fn summary(a: &Agent) -> Value {
         "depth": a.depth,
         "harness": a.adapter.map(|x| x.name),
         "model": rec.and_then(|r| r.model.as_deref()),
-        "state": a.state,
+        "state": state,
         "attached": a.attached,
         // In steps, so that an unchanged list keeps its `rev`.
         "idle": match now().saturating_sub(a.activity) { s if s < 60 => s / 15 * 15, s => s / 60 * 60 },
@@ -362,19 +374,24 @@ fn summary(a: &Agent) -> Value {
         "branch": rec.and_then(|r| r.worktree.as_ref()).map(|w| w.branch.clone()),
         "title": one_line(title, 120),
         "brief": rec.filter(|r| !r.adopted).and_then(|r| r.brief.as_deref()).map(|b| one_line(b, 160)),
-        "refusal": a.refusal(),
+        "refusal": refusal,
+        "trust": question,
     })
 }
 
 fn sessions(r: &Request) -> Response {
-    let list: Vec<Value> = agents::scan().iter().map(summary).collect();
+    let list: Vec<Value> = agents::scan()
+        .iter()
+        // Before an agent runs its hooks it has no state.
+        .map(|a| summary(a, if matches!(a.state.as_str(), "-" | "input") { trust::question(a) } else { None }))
+        .collect();
     unless_seen(r, json!({ "sessions": list }))
 }
 
 fn live(r: &Request, a: Agent) -> Response {
     let screen = redact(&tmux::screen(&a.pane, 0).join("\n"));
     let lines: Vec<&str> = screen.split('\n').collect();
-    unless_seen(r, json!({ "session": summary(&a), "cols": a.info.cols, "lines": lines }))
+    unless_seen(r, json!({ "session": summary(&a, trust::question(&a)), "cols": a.info.cols, "lines": lines }))
 }
 
 fn history(r: &Request, a: Agent) -> Response {
@@ -393,6 +410,17 @@ fn delivery(app: &App, id: &str) -> Response {
     match app.deliveries.get(id) {
         Some(d) => reply(200, json!(d)),
         None => fail(404, "There is no such delivery."),
+    }
+}
+
+fn answer_trust(r: &Request) -> Response {
+    let Some(b) = body(r) else { return fail(400, "The request is not JSON.") };
+    let (Some(instance), Some(id), Some(choice)) = (b["instance"].as_str(), b["question"].as_str(), b["choice"].as_u64()) else {
+        return fail(400, "The request needs instance, question and choice.");
+    };
+    match trust::answer(instance, id, choice as usize) {
+        Ok(()) => reply(200, json!({})),
+        Err(why) => fail(409, &why),
     }
 }
 

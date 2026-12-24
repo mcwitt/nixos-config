@@ -46,7 +46,7 @@ A message goes to one instance: this pane, with this agent process. If the
 session restarts, the message is refused, and an unsent draft is offered to the
 new one. bud sends nothing when:
 
-- the agent waits on a dialog, a permission prompt or a question. Answer those at the desktop.
+- the agent waits on a dialog, a permission prompt or a question. Answer those at the desktop, except the one below.
 - the desktop composer has a draft, or bud cannot see the composer. So OpenCode is view-only.
 - the agent exited, is suspended, or is behind an editor.
 - the message starts with `!`, which agents run as a shell command, or has control characters.
@@ -63,6 +63,17 @@ canceled. The page shows what became of each message:
 
 A slash command is sent like any message, and can change the agent's settings.
 
+### Trusting a folder
+
+An agent that starts in a new folder asks whether you trust it. For Claude Code,
+Codex, Antigravity and pi, the page shows that question and its choices in the
+agent's own words, and you can answer there. Trust lets files in the folder run
+code, and most agents remember the answer.
+
+The page sends the number of the choice. bud moves the selection to it, and
+presses Enter only while that choice is selected on the screen and the question
+is the one that the page showed. It cannot answer any other prompt.
+
 ### Security
 
 Whoever has the token can read these screens and transcripts and give the
@@ -70,7 +81,7 @@ agents instructions, which amounts to running commands as you. Keep the link pri
 
 - `bud web --new-token` signs out every browser. Restart a running server for it to take effect.
 - The token is in `~/.local/state/bud/web/token`, readable only by you. When standard output is not a terminal, `bud web` does not print it.
-- Requests need the token in a header, a known `Host`, and the page's own origin. There is no endpoint for keys, commands, files or approvals.
+- Requests need the token in a header, a known `Host`, and the page's own origin. There is no endpoint for keys, commands or files, and none for approvals other than trust in a folder.
 - Requests are not logged. The browser caches only the page's own files. Drafts and messages in delivery are in its local storage until they are sent or you sign out.
 - Common token formats are replaced with `[redacted]`. This does not find every secret.
 
