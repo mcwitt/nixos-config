@@ -1,0 +1,98 @@
+# bud
+
+`bud` launches agent sessions in detached tmux sessions, as a tree, and
+supervises them. `bud --help` lists the commands; the skill in
+`modules/home-manager/harnesses/skills/bud` tells agents how to use them.
+
+## `bud web`: the sessions on a phone or in a browser
+
+```bash
+bud web           # serves http://127.0.0.1:8788, until Ctrl-C
+bud web --link    # prints the sign-in link again
+```
+
+In a terminal, `bud web` prints a sign-in link. Open it in a browser on the
+same computer. Nothing starts `bud web` by itself, and it listens on
+127.0.0.1 only.
+
+- **Sessions**: every tmux session in which an agent runs, whether or not bud
+  launched it, as a tree with state, harness and time since the last activity.
+  Sessions that wait for an answer are at the top. Plain tmux sessions are not shown.
+- **Live**: the agent's screen, once a second. The page only reads it: it
+  attaches no client, and changes no window's size or selection. *Wrap* breaks
+  long lines or keeps the desktop's width.
+- **History**: older text, loaded as you scroll up. *Latest* returns to the end.
+- **Message**: pasted into the agent and submitted, as `bud send` does. Text
+  that is not sent yet is kept for each session. Enter makes a new line;
+  Ctrl-Enter or Cmd-Enter sends.
+
+### Where history comes from
+
+| Agent | Source |
+|---|---|
+| Claude Code | the transcript of the conversation that its process reports in `~/.claude/sessions/<pid>.json`; else the session ID that bud launched it with, with a note |
+| Codex | the transcript that the process in the pane holds open; not with the shared daemon |
+| Antigravity, and any agent off the alternate screen | tmux history |
+| pi, OpenCode | none; the page says so |
+
+Transcripts give only what you and the agent wrote: no reasoning, tool calls,
+tool output or subagents. When the conversation is not known for certain, the
+page says so and does not guess. After a rewind in Claude Code, the
+abandoned messages still show.
+
+### What sending does
+
+A message goes to one instance: this pane, with this agent process. If the
+session restarts, the message is refused, and an unsent draft is offered to the
+new one. bud sends nothing when:
+
+- the agent waits on a dialog, a permission prompt or a question. Answer those at the desktop.
+- the desktop composer has a draft, or bud cannot see the composer. So OpenCode is view-only.
+- the agent exited, is suspended, or is behind an editor.
+- the message starts with `!`, which agents run as a shell command, or has control characters.
+
+While someone types in that pane, it waits for up to two minutes, and can be
+cancelled. The page shows what became of each message:
+
+| Status | Meaning |
+|---|---|
+| Submitted | pasted, and Enter pressed |
+| Pasted, but not submitted | something changed after the paste; the text is in the desktop composer |
+| Refused or cancelled | nothing was pasted; *Back to draft* returns the text |
+| No answer from bud | the connection was lost; *Try again* cannot send it twice |
+
+A slash command is sent like any message, and can change the agent's settings.
+
+### Security
+
+Whoever has the token can read these screens and transcripts and give the
+agents instructions, which amounts to running commands as you. Keep the link private.
+
+- `bud web --new-token` signs out every browser. Restart a running server for it to take effect.
+- The token is in `~/.local/state/bud/web/token`, readable only by you. When standard output is not a terminal, `bud web` does not print it.
+- Requests need the token in a header, a known `Host`, and the page's own origin. There is no endpoint for keys, commands, files or approvals.
+- Requests are not logged. The browser caches only the page's own files. Drafts and messages in delivery are in its local storage until they are sent or you sign out.
+- Common token formats are replaced with `[redacted]`. This does not find every secret.
+
+### From a phone
+
+The server stays on 127.0.0.1, so a phone needs an HTTPS proxy on the same
+computer that only you can reach. Name its address, and use the link that is
+printed for it:
+
+```bash
+bud web --origin https://host.example
+```
+
+Setting up such a proxy gives that network access to this service: decide on it
+separately. HTTPS also lets the browser install the page as an app (*Add to
+Home Screen*). On iOS the app does not share the sign-in of Safari: paste the
+link once more in the app.
+
+Sending needs Linux and tmux 3.8, the version in the Nix package.
+
+### Development
+
+`examples/fake-agent.rs` stands in for each harness: it draws its composer and
+writes its transcript. `cargo test` runs `bud web` against it on tmux servers
+of its own.

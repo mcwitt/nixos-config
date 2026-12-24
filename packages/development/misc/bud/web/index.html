@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>bud</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161714" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="bud">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<noscript>bud needs JavaScript.</noscript>
+
+<main id="login" hidden>
+  <form id="login-form">
+    <h1>bud</h1>
+    <p>Run <code>bud web --link</code> on the computer and open the link it prints, or paste the link or its token here.</p>
+    <p class="hint">An app added to the home screen signs in on its own: paste the link once more there.</p>
+    <label for="token">Link or token</label>
+    <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    <button class="primary">Sign in</button>
+    <p id="login-error" role="alert"></p>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <p id="offline" role="status" hidden>No connection to bud. Trying again…</p>
+  <nav id="list-pane" aria-label="Sessions">
+    <header>
+      <h1>Sessions</h1>
+      <button id="sign-out" class="quiet">Sign out</button>
+    </header>
+    <div class="scroll">
+      <div id="needs" hidden></div>
+      <ul id="tree"></ul>
+      <p id="empty" hidden>No agent sessions are running. Start one with <code>bud launch</code>.</p>
+    </div>
+  </nav>
+
+  <section id="session-pane" aria-label="Session">
+    <p id="nothing">Choose a session.</p>
+    <header>
+      <button id="back" class="quiet" aria-label="All sessions">‹<span id="back-count" hidden></span></button>
+      <div id="who">
+        <h2 id="name"></h2>
+        <p id="meta"></p>
+      </div>
+      <span id="state" role="status"></span>
+    </header>
+    <div id="views">
+      <div role="tablist" aria-label="View">
+        <button role="tab" id="tab-live" aria-controls="live">Live</button>
+        <button role="tab" id="tab-history" aria-controls="history">History</button>
+      </div>
+      <button id="wrap" class="quiet" aria-pressed="true">Wrap</button>
+    </div>
+    <div id="gone" role="alert" hidden><span></span> <button id="reopen">Open it</button></div>
+    <div id="stage">
+      <div id="live" class="scroll term" role="tabpanel" aria-labelledby="tab-live" tabindex="0"></div>
+      <div id="history" class="scroll" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden>
+        <button id="older" hidden>Load earlier</button>
+        <p id="history-note" hidden></p>
+        <div id="items"></div>
+      </div>
+      <button id="latest" hidden>Latest ↓</button>
+    </div>
+    <form id="composer">
+      <div id="old-draft" hidden>
+        <p>Unsent draft from an earlier run of this session:</p>
+        <blockquote></blockquote>
+        <button type="button" id="draft-use">Use it</button>
+        <button type="button" id="draft-drop" class="quiet">Discard</button>
+      </div>
+      <div id="outgoing" role="status" hidden>
+        <p id="out-text"></p>
+        <p id="out-status"></p>
+        <div>
+          <button type="button" id="out-retry">Try again</button>
+          <button type="button" id="out-edit">Back to draft</button>
+          <button type="button" id="out-cancel">Cancel</button>
+          <button type="button" id="out-dismiss" class="quiet">Dismiss</button>
+        </div>
+      </div>
+      <p id="refusal" hidden></p>
+      <div id="entry">
+        <textarea id="text" rows="1" aria-label="Message"></textarea>
+        <button id="send" class="primary">Send</button>
+      </div>
+    </form>
+  </section>
+</div>
+</body>
+</html>

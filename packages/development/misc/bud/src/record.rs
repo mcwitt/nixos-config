@@ -94,7 +94,16 @@ pub fn update(name: &str, change: impl FnOnce(&mut Record) -> bool) -> Result<()
 
 /// Held until dropped.
 fn lock(name: &str) -> Result<std::fs::File> {
-    let p = path(name).with_extension("lock");
+    lock_file(path(name).with_extension("lock"))
+}
+
+/// Held while text is pasted and submitted, so that two senders cannot
+/// mix their messages in one composer. Held until dropped.
+pub fn send_lock() -> Result<std::fs::File> {
+    lock_file(state_dir().join("send.lock"))
+}
+
+fn lock_file(p: PathBuf) -> Result<std::fs::File> {
     std::fs::create_dir_all(p.parent().unwrap())?;
     let f = std::fs::File::create(&p).with_context(|| format!("opening {}", p.display()))?;
     f.lock().with_context(|| format!("locking {}", p.display()))?;

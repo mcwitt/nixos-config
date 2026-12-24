@@ -108,6 +108,14 @@ nix store prefetch-file --json --hash-type sha256 "https://files.pythonhosted.or
 3. `bud send t "say bye"`, then `bud close t` and `bud resume t`: the conversation continues.
 4. In Claude Code and Codex, `/compact` in a parent: the conversation shows the bud reminder.
 
+### bud web and harness screens
+
+`bud web` (usage: `packages/development/misc/bud/README.md`) depends on details of each harness that its tests imitate with a stand-in, so they cannot catch a change. After bumping a harness, run `bud web`, open the page, and check:
+
+- A message sent to an idle session shows "Submitted". The composer is found by its prompt sign between two horizontal rules (`Adapter::composer`, `tmux::composer`); if that layout changes, every send is refused.
+- A draft typed at the desktop makes a send refuse. A placeholder must be dim, or it counts as a draft.
+- History shows this conversation and only visible messages. Claude Code is found by `~/.claude/sessions/<pid>.json`, Codex by the rollout file that its process holds open; the parsers are in `src/history.rs`.
+
 ### Antigravity tmux state
 
 `modules/home-manager/harnesses/antigravity-cli/tmux-state.nix` reads `agy`'s terminal status reports (OSC 7501, forced on with `AGY_CLI_OSC7501=on`) to set `@agent_state`; the flake check feeds the watcher synthetic reports and cannot catch a change in the CLI. After bumping `agy`, start it in tmux and check that `tmux show -pv @agent_state` in its pane follows a turn and a permission prompt. Drop the watcher for hooks if `agy` gains one for permission prompts (see `/hooks` and the changelog).

@@ -61,6 +61,34 @@ pub fn get(name: &str) -> Result<&'static Adapter> {
 }
 
 impl Adapter {
+    /// How to find the text typed in this harness's composer (see
+    /// `tmux::composer`): Some(Some(prompt signs)), Some(None) for a
+    /// composer without a sign, or None if its layout is not known.
+    pub fn composer(&self) -> Option<Option<&'static [char]>> {
+        match self.name {
+            "claude" => Some(Some(&['❯'])),
+            "codex" => Some(Some(&['›'])),
+            "agy" => Some(Some(&['>'])),
+            "pi" => Some(None),
+            _ => None,
+        }
+    }
+
+    /// Whether a process with this command name or argv is this harness.
+    /// Nix wrappers rename the program to `.claude-unwrapped` and the like,
+    /// which the kernel cuts to 15 characters.
+    pub fn runs_as(&self, comm: &str, argv: &[String]) -> bool {
+        let base = |s: &str| {
+            let s = s.rsplit('/').next().unwrap_or(s).trim_start_matches('.');
+            let end = s.find("-wrap").or(s.find("-unwr")).unwrap_or(s.len());
+            s[..end].to_string()
+        };
+        let interpreters = ["node", "bun", "deno", "sh", "bash", "python3"];
+        let first = argv.first().map(|a| base(a)).unwrap_or_default();
+        let script = argv.get(1).filter(|_| interpreters.contains(&first.as_str())).map(|a| base(a));
+        base(comm) == self.program || first == self.program || script.as_deref() == Some(self.program)
+    }
+
     /// How a message invokes skill `s`.
     pub fn skill(&self, s: &str) -> String {
         match self.name {

@@ -1,0 +1,396 @@
+//! `bud web`, over HTTP, against stand-in agents (examples/fake-agent.rs).
+
+use super::*;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+
+struct Web {
+    child: Child,
+    port: u16,
+    token: String,
+}
+
+impl Drop for Web {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Env {
+    /// An environment whose agents are the stand-ins.
+    fn with_fakes() -> Env {
+        let env = Env::new();
+        let fake = Path::new(BUD).parent().unwrap().join("examples/fake-agent");
+        for name in ["claude", "codex", "agy", "pi", "opencode"] {
+            std::fs::copy(&fake, env.dir.join("bin").join(name)).unwrap();
+        }
+        env
+    }
+
+    fn web(&self, args: &[&str]) -> Web {
+        let mut child = self.cmd(BUD).args(["web", "--port", "0"]).args(args).stdout(Stdio::piped()).spawn().unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        let port = line.split("127.0.0.1:").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        let mut rest = String::new();
+        out.read_line(&mut rest).unwrap();
+        let token = std::fs::read_to_string(self.dir.join("state/web/token")).unwrap();
+        assert!(!line.contains(&token) && !rest.contains(&token), "the token is in the output of a service");
+        Web { child, port, token }
+    }
+
+    /// A session with a stand-in agent that bud did not launch.
+    fn fake(&self, name: &str, harness: &str, vars: &[&str]) {
+        let program = self.dir.join("bin").join(harness).display().to_string();
+        let mut args = vec!["new-session", "-d", "-s", name, "-x", "100", "-y", "40"];
+        vars.iter().for_each(|v| args.extend(["-e", v]));
+        args.extend([program.as_str(), "x"]);
+        self.tmux(&args);
+        self.wait_for(|| !self.state(name).is_empty());
+    }
+
+    fn submitted(&self, session: &str) -> Vec<Value> {
+        self.log(session, "submitted").lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+}
+
+impl Web {
+    fn raw(&self, request: &str) -> (u16, String, String) {
+        let mut s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        s.write_all(request.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        let (head, body) = out.split_once("\r\n\r\n").unwrap_or((&out, ""));
+        let status = head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        (status, head.to_string(), body.to_string())
+    }
+
+    fn headers(&self) -> String {
+        format!("Host: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\n", self.port, self.token)
+    }
+
+    fn get(&self, path: &str) -> (u16, Value) {
+        let (status, _, body) = self.raw(&format!("GET /api/{path} HTTP/1.1\r\n{}\r\n", self.headers()));
+        (status, serde_json::from_str(&body).unwrap())
+    }
+
+    fn post(&self, path: &str, body: Value) -> (u16, Value) {
+        let body = body.to_string();
+        let (status, _, body) = self.raw(&format!(
+            "POST /api/{path} HTTP/1.1\r\n{}Origin: http://127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            self.headers(),
+            self.port,
+            body.len()
+        ));
+        (status, serde_json::from_str(&body).unwrap())
+    }
+
+    fn session(&self, name: &str) -> Value {
+        let (_, v) = self.get("sessions");
+        v["sessions"].as_array().unwrap().iter().find(|s| s["name"] == name).cloned().unwrap_or(Value::Null)
+    }
+
+    fn instance(&self, name: &str) -> String {
+        self.session(name)["instance"].as_str().unwrap().to_string()
+    }
+
+    /// The end state of a delivery.
+    fn finish(&self, id: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let (_, d) = self.get(&format!("delivery?id={id}"));
+            if d["status"] != "waiting" && d["status"] != "delivering" {
+                return d;
+            }
+            assert!(Instant::now() < deadline, "{d}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn send(&self, instance: &str, text: &str) -> Value {
+        let id = new_id();
+        let (status, body) = self.post("send", json!({"id": id, "instance": instance, "text": text}));
+        assert_eq!(status, 202, "{body}");
+        self.finish(&id)
+    }
+}
+
+fn new_id() -> String {
+    format!("test-delivery-{:08}", COUNTER.fetch_add(1, Ordering::SeqCst))
+}
+
+#[test]
+fn web_refuses_strangers() {
+    let env = Env::with_fakes();
+    let web = env.web(&["--origin", "https://phone.example"]);
+    let host = format!("Host: 127.0.0.1:{}\r\n", web.port);
+    let auth = format!("Authorization: Bearer {}\r\n", web.token);
+    let status = |r: String| web.raw(&r).0;
+
+    // The page itself needs no token and says nothing about sessions.
+    let (code, head, body) = web.raw(&format!("GET / HTTP/1.1\r\n{host}\r\n"));
+    assert_eq!(code, 200);
+    assert!(head.contains("default-src 'none'") && !body.contains(&web.token), "{head}");
+    let (code, head, _) = web.raw(&format!("GET /api/sessions HTTP/1.1\r\n{host}{auth}\r\n"));
+    assert_eq!(code, 200);
+    assert!(head.contains("Cache-Control: no-store"), "{head}");
+
+    let get = |headers: &str| status(format!("GET /api/sessions HTTP/1.1\r\n{headers}\r\n"));
+    assert_eq!(get(&host), 401);
+    assert_eq!(get(&format!("{host}Authorization: Bearer {}\r\n", "0".repeat(64))), 401);
+    assert_eq!(get(&format!("Host: evil.example\r\n{auth}")), 421);
+    assert_eq!(get(&auth), 421);
+    assert_eq!(get(&format!("{host}{auth}Origin: https://evil.example\r\n")), 403);
+    assert_eq!(get(&format!("{host}{auth}Sec-Fetch-Site: cross-site\r\n")), 403);
+    assert_eq!(get(&format!("{host}{host}{auth}")), 400);
+    assert_eq!(get(&format!("Host: phone.example\r\n{auth}Origin: https://phone.example\r\n")), 200);
+
+    let post = |headers: &str| status(format!("POST /api/send HTTP/1.1\r\n{host}{auth}{headers}Content-Length: 2\r\n\r\n{{}}"));
+    let origin = format!("Origin: http://127.0.0.1:{}\r\n", web.port);
+    assert_eq!(post("Content-Type: application/json\r\n"), 403);
+    assert_eq!(post("Content-Type: application/json\r\nOrigin: null\r\n"), 403);
+    assert_eq!(post(&format!("{origin}Content-Type: text/plain\r\n")), 400);
+    assert_eq!(post(&format!("{origin}Content-Type: application/json\r\n")), 400);
+
+    for path in ["/api/../token", "/token", "/etc/passwd", "/../state/web/token", "/api/keys", "/api/run"] {
+        assert_eq!(status(format!("GET {path} HTTP/1.1\r\n{host}{auth}\r\n")), 404, "{path}");
+    }
+    assert_eq!(status(format!("POST / HTTP/1.1\r\n{host}Content-Length: 99999999\r\n\r\n")), 413);
+
+    // Only this user can read the token, and one server runs for a state directory.
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &str| std::fs::metadata(env.dir.join(p)).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode("state/web"), mode("state/web/token")), (0o700, 0o600));
+    assert!(err(&env.bud(&["web", "--port", "0"])).contains("already runs"));
+    assert!(ok(&env.bud(&["web", "--link", "--port", "7"])).contains(&format!("http://127.0.0.1:7/#token={}", web.token)));
+    assert!(err(&env.bud(&["web", "--origin", "http://phone.example"])).contains("https://"));
+}
+
+#[test]
+fn web_lists_agents_and_nothing_else() {
+    let env = Env::with_fakes();
+    env.fake("main", "claude", &[]);
+    ok(&env.bud_in("main", &["launch", "kid", "--brief", &env.brief("task"), "--harness", "codex"]));
+    env.fake("alone", "agy", &["FAKE_STATE=input"]);
+    env.fake("open", "opencode", &[]);
+    let web = env.web(&[]);
+    let (_, v) = web.get("sessions");
+    let rows: Vec<String> = v["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| format!("{} {} {} {}", s["name"], s["depth"], s["harness"], s["state"]).replace('"', ""))
+        .collect();
+    // `keepalive` is a plain tmux session: no agent, so not shown.
+    let mut sorted = rows.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["alone 0 agy input", "kid 1 codex done", "main 0 claude done", "open 0 opencode done"]);
+    let main = rows.iter().position(|r| r.starts_with("main")).unwrap();
+    assert!(rows[main + 1].starts_with("kid"), "{rows:?}");
+    assert_eq!(web.session("main")["refusal"], Value::Null);
+    assert!(web.session("alone")["refusal"].as_str().unwrap().contains("Answer it at the desktop"));
+    assert!(web.session("open")["refusal"].as_str().unwrap().contains("View only"));
+
+    let (_, live) = web.get(&format!("live?instance={}", web.instance("kid")));
+    assert!(live["lines"].to_string().contains("Ask Codex to do anything"), "{live}");
+    let (_, again) = web.get(&format!("live?instance={}&rev={}", web.instance("kid"), live["rev"].as_str().unwrap()));
+    assert_eq!(again["same"], true);
+    assert_eq!(web.get("live?instance=keepalive").0, 404);
+}
+
+#[test]
+fn web_sends_once_and_only_to_the_same_instance() {
+    let env = Env::with_fakes();
+    for (name, harness) in [("cl", "claude"), ("cx", "codex"), ("ag", "agy"), ("pi", "pi")] {
+        env.fake(name, harness, &[]);
+        let web = env.web(&[]);
+        let text = "line one\nline two; $(touch x) `y` 'z' #{pid}";
+        let instance = web.instance(name);
+        let (id, body) = (new_id(), |id: &str, text: &str| json!({"id": id, "instance": instance, "text": text}));
+        assert_eq!(web.post("send", body(&id, text)).0, 202);
+        // A retry during delivery, and one after it.
+        assert_eq!(web.post("send", body(&id, text)).0, 202);
+        assert_eq!(web.finish(&id)["status"], "submitted", "{harness}: {}", web.finish(&id));
+        assert_eq!(web.post("send", body(&id, text)).1["status"], "submitted");
+        assert_eq!(web.post("send", body(&id, "another text")).0, 409);
+        env.wait_for(|| env.submitted(name).len() == 1);
+        // And one after a restart of the server.
+        drop(web);
+        let web = env.web(&[]);
+        assert_eq!(web.post("send", body(&id, text)).1["status"], "submitted");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(env.submitted(name), [json!({"text": text})]);
+    }
+    let journal = std::fs::read_to_string(env.dir.join("state/web/deliveries.json")).unwrap();
+    assert!(!journal.contains("line one"), "message text in the journal");
+    assert_eq!(env.tmux(&["list-buffers"]).trim(), "");
+
+    // Another process under the same session name is another instance.
+    let web = env.web(&[]);
+    let old = web.instance("cl");
+    env.tmux(&["kill-session", "-t", "=cl"]);
+    env.fake("cl", "claude", &[]);
+    assert_ne!(web.instance("cl"), old);
+    let d = web.send(&old, "for the old one");
+    assert_eq!(d["status"], "refused");
+    assert!(d["detail"].as_str().unwrap().contains("Nothing was pasted"), "{d}");
+    assert_eq!(web.get(&format!("live?instance={old}")).0, 404);
+    assert!(env.submitted("cl").is_empty());
+}
+
+#[test]
+fn web_recovers_a_delivery_cut_short() {
+    let env = Env::with_fakes();
+    env.fake("cl", "claude", &[]);
+    let web = env.web(&[]);
+    let instance = web.instance("cl");
+    let id = new_id();
+    web.post("send", json!({"id": id, "instance": instance, "text": "hello"}));
+    web.finish(&id);
+    drop(web);
+    // As the journal is when the server dies between the paste and the end.
+    let path = env.dir.join("state/web/deliveries.json");
+    let journal = std::fs::read_to_string(&path).unwrap().replace("submitted", "delivering");
+    std::fs::write(&path, journal).unwrap();
+    let web = env.web(&[]);
+    let (_, d) = web.post("send", json!({"id": id, "instance": instance, "text": "hello"}));
+    assert_eq!(d["status"], "unknown", "{d}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(env.submitted("cl").len(), 1);
+}
+
+#[test]
+fn web_never_types_over_a_draft_or_into_a_dialog() {
+    let env = Env::with_fakes();
+    env.fake("cl", "claude", &[]);
+    let web = env.web(&[]);
+    let instance = web.instance("cl");
+    let refused = |text: &str, why: &str| {
+        let d = web.send(&instance, text);
+        assert_eq!(d["status"], "refused", "{d}");
+        assert!(d["detail"].as_str().unwrap().contains(why), "{d}");
+    };
+    let screen = || env.tmux(&["capture-pane", "-p", "-t", "=cl:"]);
+
+    env.tmux(&["send-keys", "-t", "=cl:", "-l", "half a thought"]);
+    env.wait_for(|| screen().contains("half a thought"));
+    refused("mine", "unsent draft");
+    assert!(screen().contains("❯ half a thought\n"), "{}", screen());
+    env.tmux(&["send-keys", "-t", "=cl:", "-N", "14", "BSpace"]);
+    env.wait_for(|| screen().contains("Try \"fix"));
+
+    assert_eq!(web.send(&instance, "/dialog")["status"], "submitted");
+    env.wait_for(|| env.state("cl") == "input");
+    refused("1", "Answer it at the desktop");
+    // The same without a report from the harness.
+    env.tmux(&["set", "-p", "-t", "=cl:", "@agent_state", "done"]);
+    refused("1", "dialog");
+    env.tmux(&["send-keys", "-t", "=cl:", "Enter"]);
+    env.wait_for(|| env.submitted("cl").len() == 2);
+    assert_eq!(env.submitted("cl")[1], json!({"answered": ""}));
+
+    // When the composer does not show the message, Enter is not pressed.
+    assert_eq!(web.send(&instance, "/deaf")["status"], "submitted");
+    env.wait_for(|| env.state("cl") == "done");
+    let d = web.send(&instance, "unseen");
+    assert_eq!(d["status"], "unsubmitted", "{d}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(env.submitted("cl").len(), 3);
+
+    let bad = |text: &str| web.post("send", json!({"id": new_id(), "instance": instance, "text": text})).0;
+    assert_eq!((bad("!ls"), bad(" "), bad("a\u{1b}[201~\rb")), (400, 400, 400));
+}
+
+#[test]
+fn web_does_not_send_to_a_shell() {
+    let env = Env::with_fakes();
+    env.tmux(&["new-session", "-d", "-s", "sh", "-x", "100", "-y", "40", "/bin/sh"]);
+    let web = env.web(&[]);
+    assert_eq!(web.session("sh"), Value::Null);
+    let fake = env.dir.join("bin/claude").display().to_string();
+    env.tmux(&["send-keys", "-t", "=sh:", &format!("{fake} x"), "Enter"]);
+    env.wait_for(|| env.state("sh") == "done");
+    let instance = web.instance("sh");
+    assert_eq!(web.send(&instance, "/exit")["status"], "submitted");
+    // The state that the agent left behind does not count.
+    env.wait_for(|| web.session("sh") == Value::Null);
+    assert_eq!(env.state("sh"), "done");
+    assert_eq!(web.send(&instance, "touch owned")["status"], "refused");
+    assert_eq!(web.get(&format!("live?instance={instance}")).0, 404);
+}
+
+#[test]
+fn web_waits_for_the_desktop() {
+    let mut env = Env::with_fakes();
+    env.fake("cl", "claude", &[]);
+    env.attach_client("cl");
+    // The client is used all the time, for longer than BUD_IDLE_MAX.
+    let web = env.web(&[]);
+    let instance = web.instance("cl");
+    let d = web.send(&instance, "later");
+    assert_eq!(d["status"], "refused", "{d}");
+    assert!(d["detail"].as_str().unwrap().contains("kept typing"), "{d}");
+    drop(web);
+
+    env.vars.retain(|(k, _)| k != "BUD_IDLE_MAX");
+    let web = env.web(&[]);
+    let id = new_id();
+    web.post("send", json!({"id": id, "instance": instance, "text": "later"}));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(web.get(&format!("delivery?id={id}")).1["status"], "waiting");
+    let other = json!({"id": new_id(), "instance": instance, "text": "x"});
+    assert_eq!(web.post("send", other).0, 409);
+    assert_eq!(web.post("cancel", json!({"id": id})).1["status"], "cancelled");
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(web.finish(&id)["status"], "cancelled");
+    assert!(env.submitted("cl").is_empty());
+    let screen = env.tmux(&["capture-pane", "-p", "-t", "=cl:"]);
+    assert!(!screen.contains("later"), "{screen}");
+}
+
+#[test]
+fn web_pages_through_history() {
+    let env = Env::with_fakes();
+    for harness in ["claude", "codex"] {
+        env.fake(harness, harness, &["FAKE_HISTORY=60"]);
+        let web = env.web(&[]);
+        let instance = web.instance(harness);
+        let (mut texts, mut query) = (Vec::new(), String::new());
+        loop {
+            let (code, p) = web.get(&format!("history?instance={instance}{query}"));
+            assert_eq!((code, &p["kind"]), (200, &json!("messages")), "{p}");
+            assert_eq!(p["note"], Value::Null, "{p}");
+            let page: Vec<String> = p["items"].as_array().unwrap().iter().map(|m| m["text"].as_str().unwrap().into()).collect();
+            texts.splice(0..0, page);
+            let Some(before) = p["before"].as_u64() else { break };
+            assert_eq!(web.get(&format!("history?instance={instance}&before={before}&source=claude:other")).0, 409);
+            query = format!("&before={before}&source={}", p["source"].as_str().unwrap());
+        }
+        let want: Vec<String> = (0..60).flat_map(|i| [format!("question {i}"), format!("answer {i}")]).collect();
+        assert_eq!(texts, want, "{harness}");
+    }
+
+    env.fake("ag", "agy", &["FAKE_HISTORY=1"]);
+    let web = env.web(&[]);
+    let instance = web.instance("ag");
+    assert_eq!(web.send(&instance, "/big")["status"], "submitted");
+    env.wait_for(|| env.state("ag") == "done");
+    let (_, p) = web.get(&format!("history?instance={instance}"));
+    assert_eq!(p["kind"], "terminal", "{p}");
+    let (_, older) = web.get(&format!("history?instance={instance}&before={}&source={}", p["before"], p["source"].as_str().unwrap()));
+    let all = format!("{}{}", older["lines"], p["lines"]);
+    for i in 0..400 {
+        assert_eq!(all.matches(&format!("line {i}\"")).count(), 1, "line {i}");
+    }
+
+    // No transcript that is known to be the right one: say so, and do not guess.
+    for f in std::fs::read_dir(env.dir.join("home/.claude/sessions")).unwrap() {
+        std::fs::remove_file(f.unwrap().path()).unwrap();
+    }
+    let (_, p) = web.get(&format!("history?instance={}", web.instance("claude")));
+    assert_eq!(p["kind"], "unavailable", "{p}");
+    assert!(p["reason"].as_str().unwrap().contains("no session ID"), "{p}");
+}

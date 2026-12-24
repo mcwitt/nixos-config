@@ -5,6 +5,11 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+// It finds agents and their terminals through /proc.
+#[cfg(target_os = "linux")]
+#[path = "web/mod.rs"]
+mod web;
+
 const BUD: &str = env!("CARGO_BIN_EXE_bud");
 
 // Installed under every harness name. Records its argv, cwd and environment;

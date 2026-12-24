@@ -13,18 +13,61 @@ pub struct Proc {
     pub args: String,
 }
 
+/// One line of the process table.
+pub struct Stat {
+    pub ppid: u32,
+    pub comm: String,
+    pub pgrp: i64,
+    /// The foreground process group of the process's terminal.
+    pub tpgid: i64,
+    /// In clock ticks since boot; with the PID it names one process.
+    pub start: u64,
+}
+
+fn parse_stat(stat: &str) -> Option<Stat> {
+    let (head, rest) = stat.rsplit_once(')')?;
+    let f: Vec<&str> = rest.split_whitespace().collect();
+    Some(Stat {
+        ppid: f.get(1)?.parse().ok()?,
+        comm: head.split_once('(')?.1.to_string(),
+        pgrp: f.get(2)?.parse().ok()?,
+        tpgid: f.get(5)?.parse().ok()?,
+        start: f.get(19)?.parse().ok()?,
+    })
+}
+
+pub fn table() -> HashMap<u32, Stat> {
+    proc_dirs()
+        .filter_map(|(pid, dir)| Some((pid, parse_stat(&std::fs::read_to_string(dir.join("stat")).ok()?)?)))
+        .collect()
+}
+
+pub fn cmdline(pid: u32) -> Vec<String> {
+    let raw = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    raw.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect()
+}
+
+/// A variable of the environment that `pid` started with.
+pub fn env_var(pid: u32, name: &str) -> Option<String> {
+    let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    let prefix = format!("{name}=");
+    raw.split(|b| *b == 0)
+        .find_map(|kv| kv.strip_prefix(prefix.as_bytes()))
+        .map(|v| String::from_utf8_lossy(v).into_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// The files that `pid` holds open.
+pub fn open_files(pid: u32) -> Vec<std::path::PathBuf> {
+    let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { return vec![] };
+    fds.flatten().filter_map(|e| std::fs::read_link(e.path()).ok()).collect()
+}
+
 /// `pids` and every process below them.
 pub fn descendants(pids: &[u32]) -> HashSet<u32> {
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for (pid, dir) in proc_dirs() {
-        let Ok(stat) = std::fs::read_to_string(dir.join("stat")) else { continue };
-        let ppid = stat
-            .rsplit_once(')')
-            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
-            .and_then(|p| p.parse::<u32>().ok());
-        if let Some(ppid) = ppid {
-            children.entry(ppid).or_default().push(pid);
-        }
+    for (pid, stat) in table() {
+        children.entry(stat.ppid).or_default().push(pid);
     }
     let mut out = HashSet::new();
     let mut todo: Vec<u32> = pids.to_vec();

@@ -3,11 +3,17 @@
 //! of truth for the tree; tmux is the only source of truth for liveness.
 
 mod adapter;
+mod agents;
+mod deliver;
 mod git;
+mod history;
+mod http;
 mod procs;
 mod record;
+mod redact;
 mod tmux;
 mod tree;
+mod web;
 
 use adapter::Adapter;
 use anyhow::{bail, Context, Result};
@@ -101,6 +107,8 @@ enum Cmd {
     },
     /// List processes whose tmux pane is gone
     Strays,
+    /// Serve a phone-friendly page of the agent sessions, on this machine only
+    Web(web::WebArgs),
     #[command(name = "_run", hide = true)]
     Run { record: PathBuf },
     #[command(name = "_context", hide = true)]
@@ -177,6 +185,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         Cmd::Resume { name, fresh, force, wait } => resume(&name, fresh, force, wait),
         Cmd::Show { name, json } => show(&name, json),
         Cmd::Strays => strays(),
+        Cmd::Web(a) => web::web(a),
         Cmd::Run { record } => run(&record),
         Cmd::Context => context(),
         Cmd::Closed { name } => {
@@ -398,8 +407,8 @@ fn paste(pane: &str, text: &str, submit: bool) -> Result<()> {
     // A bracketed paste keeps newlines from submitting early. Enter goes
     // separately after a pause: Codex reads an Enter inside a burst of
     // input as a newline.
-    let buf = format!("bud-{}", std::process::id());
-    tmux::run_with_input(&["load-buffer", "-b", &buf, "-"], text)?;
+    let _lock = record::send_lock()?;
+    let buf = tmux::load_buffer(text)?;
     tmux::run(&["paste-buffer", "-p", "-d", "-b", &buf, "-t", pane])?;
     if submit {
         std::thread::sleep(Duration::from_secs_f64(env_secs("BUD_SEND_DELAY", 0.5)));
@@ -611,20 +620,23 @@ fn peek(target: &str, lines: usize) -> Result<i32> {
     Ok(0)
 }
 
+/// Whether a client focused on this pane was used in the last BUD_IDLE_SECS.
+fn typing(name: &str, pane: &str) -> bool {
+    let idle = env_secs("BUD_IDLE_SECS", 15.0) as u64;
+    let filter = format!("#{{==:#{{pane_id}},{pane}}}");
+    let out = tmux::run(&["list-clients", "-t", &format!("={name}"), "-f", &filter, "-F", "#{client_activity}"]).unwrap_or_default();
+    let t = now();
+    out.lines().any(|a| a.trim().parse::<u64>().is_ok_and(|a| t.saturating_sub(a) < idle))
+}
+
 /// Wait for the clients focused on the destination pane to be idle.
 /// Return false if any are still active at the deadline.
 fn wait_idle(name: &str, pane: &str) -> bool {
     let idle = env_secs("BUD_IDLE_SECS", 15.0) as u64;
     let deadline = Instant::now() + Duration::from_secs_f64(env_secs("BUD_IDLE_MAX", 120.0));
-    let target = format!("={name}");
-    let pane_filter = format!("#{{==:#{{pane_id}},{pane}}}");
     let mut said = false;
     loop {
-        let out = tmux::run(&["list-clients", "-t", &target, "-f", &pane_filter, "-F", "#{client_activity}"])
-            .unwrap_or_default();
-        let t = now();
-        let active = out.lines().any(|a| a.trim().parse::<u64>().is_ok_and(|a| t.saturating_sub(a) < idle));
-        if !active {
+        if !typing(name, pane) {
             return true;
         }
         if Instant::now() >= deadline {
