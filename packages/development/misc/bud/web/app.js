@@ -336,6 +336,7 @@ const pollList = poll(3000, async () => {
     if (seen) current = seen;
     drawHead(!seen);
   }
+  tidyAlerts().catch(() => {});
 });
 
 function drawHead(gone) {
@@ -455,6 +456,114 @@ $("closing-yes").onclick = endSession;
 $("closing-no").onclick = () => $("closing").close();
 $("closing").addEventListener("close", () => (ending = null));
 $("revive").onclick = revive;
+
+// ------------------------------------------------------------- notifications
+
+const canAlert = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+// What this browser asked for: {endpoint, done}, or null.
+const alerts = () => store.get("alerts", null);
+
+async function subscribe(done) {
+  const { key } = await api("push");
+  const bytes = Uint8Array.from(atob(key.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+  const { pushManager } = await navigator.serviceWorker.ready;
+  let sub = await pushManager.getSubscription();
+  // Made for a key that the server no longer has.
+  if (sub && String(new Uint8Array(sub.options.applicationServerKey || [])) !== String(bytes)) {
+    await sub.unsubscribe();
+    sub = null;
+  }
+  sub ||= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+  const { endpoint, keys } = sub.toJSON();
+  const old = alerts()?.endpoint;
+  await api("push", null, { endpoint, keys, done });
+  store.set("alerts", { endpoint, done });
+  if (old && old !== endpoint) await api("push/off", null, { endpoint: old });
+}
+
+async function unsubscribe() {
+  const { endpoint } = alerts() || {};
+  store.set("alerts", null);
+  const off = endpoint && token ? api("push/off", null, { endpoint }) : null;
+  const sub = canAlert && (await navigator.serviceWorker.getRegistration().then((r) => r?.pushManager.getSubscription()));
+  // Without the subscription the push service refuses what the server still sends.
+  await Promise.all([off, sub && sub.unsubscribe()]);
+}
+
+// The browser can replace a subscription, and the server can lose it.
+async function renewAlerts() {
+  const a = alerts();
+  if (!a || !canAlert) return;
+  if (Notification.permission === "granted") await subscribe(a.done);
+  else await unsubscribe();
+}
+
+function drawAlerts(status) {
+  const on = !!alerts();
+  const blocked = canAlert && Notification.permission === "denied";
+  if (!canAlert) status = "This browser cannot show notifications here. On an iPhone or iPad, add bud to the home screen, and turn them on in the app.";
+  else if (blocked) status = "Notifications are blocked for this site. Allow them in the settings of the browser or the app.";
+  $("alerting-status").textContent = status || "";
+  $("alerting-toggle").hidden = !canAlert || blocked;
+  $("alerting-toggle").textContent = on ? "Turn off" : "Turn on";
+  $("alerting-toggle").classList.toggle("primary", !on);
+  $("alerting-test").hidden = !on;
+  $("alerting-done-row").hidden = !canAlert || blocked;
+}
+
+// Runs one change at a time, and shows what became of it.
+async function changeAlerts(doing, f) {
+  const controls = ["toggle", "test", "done"].map((k) => $("alerting-" + k));
+  for (const c of controls) c.disabled = true;
+  $("alerting-status").textContent = doing;
+  let status;
+  try {
+    status = await f();
+  } catch (e) {
+    failed(e instanceof DOMException ? new HttpError(0, "") : e);
+    status = e instanceof HttpError ? e.message : e instanceof DOMException ? "The browser refused: " + e.message : "No answer from bud.";
+  }
+  for (const c of controls) c.disabled = false;
+  drawAlerts(status);
+}
+
+$("alerts").onclick = () => {
+  $("alerting-done").checked = !!alerts()?.done;
+  drawAlerts();
+  $("alerting").showModal();
+};
+$("alerting-close").onclick = () => $("alerting").close();
+$("alerting-toggle").onclick = () =>
+  changeAlerts("One moment…", async () => {
+    if (alerts()) return unsubscribe().then(() => "Off for this device.");
+    // First, because it must follow the tap directly.
+    if ((await Notification.requestPermission()) !== "granted") return "The browser did not allow notifications.";
+    await subscribe($("alerting-done").checked);
+    return "On for this device.";
+  });
+$("alerting-done").onchange = () => {
+  if (alerts()) changeAlerts("Saving…", () => subscribe($("alerting-done").checked).then(() => "Saved."));
+};
+$("alerting-test").onclick = () =>
+  changeAlerts("Sending…", () => api("push/test", null, { endpoint: alerts()?.endpoint }).then(() => "Sent. It should appear in a few seconds."));
+
+// Removes notifications about waits that are over, and about the session on screen.
+async function tidyAlerts() {
+  if (!alerts() || !canAlert) return;
+  const waiting = new Set(sessions.filter((s) => s.state === "input").map((s) => s.instance));
+  const reg = await navigator.serviceWorker.getRegistration();
+  for (const n of (await reg?.getNotifications()) || []) {
+    const { instance, waits } = n.data || {};
+    if (instance && (instance === current?.instance || (waits && !waiting.has(instance)))) n.close();
+  }
+}
+
+if (canAlert)
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (!e.data?.open || !token) return;
+    if ($("alerting").open) $("alerting").close();
+    open(e.data.open);
+  });
 
 // ------------------------------------------------------------- open and close
 
@@ -921,7 +1030,10 @@ function signOut(why) {
   drawList();
   start(why);
 }
-$("sign-out").onclick = () => signOut("");
+$("sign-out").onclick = () => {
+  unsubscribe().catch(() => {});
+  signOut("");
+};
 
 $("login-form").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -942,6 +1054,7 @@ function start(why) {
   pollList();
   pollLive();
   pollHistory();
+  renewAlerts().catch(() => {});
 }
 
 // The link's token stays out of the address bar and the browser's history.

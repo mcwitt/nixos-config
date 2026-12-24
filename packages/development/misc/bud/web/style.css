@@ -50,6 +50,7 @@ code { font-family: var(--mono); font-size: .9em; }
 #app:not(.open) #session-pane, #app.open #list-pane { display: none; }
 
 #list-pane > header { display: flex; align-items: center; justify-content: space-between; padding: calc(10px + env(safe-area-inset-top)) 6px 6px 16px; }
+#list-pane > header button { padding: 0 9px; }
 #list-pane h1 { font-size: 24px; letter-spacing: -.01em; }
 .label { color: var(--accent); }
 #list-pane .scroll { flex: 1; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
@@ -92,14 +93,19 @@ code { font-family: var(--mono); font-size: .9em; }
 #wrap { min-height: 36px; font-size: 14px; }
 #wrap[aria-pressed=true] { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 #end { min-height: 36px; font-size: 14px; }
-#closing { margin: auto; width: min(420px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 18px; background: var(--panel); color: var(--ink); }
-#closing::backdrop { background: #0008; }
-#closing h2 { font-size: 18px; overflow-wrap: anywhere; }
+dialog { margin: auto; width: min(420px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 18px; background: var(--panel); color: var(--ink); }
+dialog::backdrop { background: #0008; }
+dialog h2 { font-size: 18px; overflow-wrap: anywhere; }
 #closing ul { margin: 10px 0; padding-left: 20px; overflow-wrap: anywhere; }
 #closing li { margin: 4px 0; }
 #closing-status { color: var(--alert); font-size: 14px; }
-#closing div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-#closing button { min-height: 44px; }
+dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+dialog button { min-height: 44px; }
+#alerting p { margin: 10px 0; }
+#alerting label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+#alerting input { width: 20px; height: 20px; accent-color: var(--accent); }
+#alerting-status { color: var(--soft); font-size: 14px; }
+#alerting-status:empty { display: none; }
 .danger { background: var(--alert); border-color: var(--alert); color: var(--panel); font-weight: 600; }
 .notice { padding: 8px 14px; background: var(--alert-bg); color: var(--alert); font-size: 14px; }
 #gone { padding: 8px 14px; background: var(--alert-bg); color: var(--alert); font-size: 14px; }

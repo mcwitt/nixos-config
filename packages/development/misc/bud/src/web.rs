@@ -4,13 +4,16 @@
 //! It listens on the loopback address only, or on a Unix socket. Every request for data needs the
 //! token, in a header that no other site can make a browser send. The files of
 //! the page itself hold nothing private. There is no endpoint for keys,
-//! commands, files or approvals, and nothing about requests is logged.
+//! commands, files or approvals, and nothing about requests is logged. It sends
+//! nothing out by itself, except notifications to browsers that asked for them.
 
 use crate::agents::{self, Agent};
 use crate::closing;
 use crate::deliver::{Deliveries, Reject};
 use crate::history::{self, Page};
 use crate::http::{self, Request, Response, Stream};
+use crate::notify;
+use crate::push::Push;
 use crate::record::{self, now};
 use crate::redact::redact;
 use crate::tmux;
@@ -75,10 +78,17 @@ struct App {
     hosts: Vec<String>,
     origins: Vec<String>,
     deliveries: Arc<Deliveries>,
+    push: Arc<Push>,
+    /// The server's name for itself.
+    name: String,
 }
 
 /// Path, content type and body.
 type Asset = (&'static str, &'static str, Vec<u8>);
+
+fn app_name(label: &str) -> String {
+    format!("bud {label}").trim_end().into()
+}
 
 fn assets(label: &str, color: Color) -> Vec<Asset> {
     macro_rules! icons {
@@ -92,7 +102,7 @@ fn assets(label: &str, color: Color) -> Vec<Asset> {
         Color::Amber => icons!("amber"),
         Color::Violet => icons!("violet"),
     };
-    let app = if label.is_empty() { "bud".to_string() } else { format!("bud {label}") };
+    let app = app_name(label);
     let fill = |text: &str| text.replace("{{app}}", &app).replace("{{label}}", label).replace("{{color}}", color).into_bytes();
     vec![
         ("/", "text/html; charset=utf-8", fill(include_str!("../web/index.html"))),
@@ -206,7 +216,11 @@ pub fn web(args: WebArgs) -> Result<i32> {
             None => println!("`bud web --link --port {}` prints the sign-in link", hosts[0].rsplit(':').next().unwrap_or("")),
         }
     }
-    let app = Arc::new(App { assets: assets(args.label.as_deref().unwrap_or(""), args.color), token, hosts, origins, deliveries });
+    let push = Arc::new(Push::load(&token, &origins)?);
+    let label = args.label.unwrap_or_default();
+    let name = app_name(&label);
+    let app = Arc::new(App { assets: assets(&label, args.color), token, hosts, origins, deliveries, push: push.clone(), name: name.clone() });
+    std::thread::spawn(move || notify::run(push, name));
     let open = Arc::new(AtomicUsize::new(0));
     loop {
         let Ok(stream) = listener.accept() else {
@@ -319,6 +333,8 @@ fn respond(app: &App, r: &Request) -> Response {
         },
         ("POST", "/api/close") => close(r),
         ("POST", "/api/resume") => resume(r),
+        ("GET", "/api/push") => reply(200, json!({ "key": app.push.public_key() })),
+        ("POST", "/api/push" | "/api/push/off" | "/api/push/test") => push(app, r),
         ("POST", "/api/cancel") => match body(r).and_then(|b| app.deliveries.cancel(b["id"].as_str()?)) {
             Some(d) => reply(200, json!(d)),
             None => fail(404, "There is no such delivery."),
@@ -354,6 +370,11 @@ fn unless_seen(r: &Request, mut body: Value) -> Response {
 fn one_line(s: &str, max: usize) -> String {
     let line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     redact(&line.chars().filter(|c| !c.is_control()).take(max).collect::<String>())
+}
+
+/// What the agent asks about its folder. Before an agent runs its hooks it has no state.
+pub fn question(a: &Agent) -> Option<Question> {
+    matches!(a.state.as_str(), "-" | "input").then(|| trust::question(a)).flatten()
 }
 
 /// `question` is what the agent asks about its folder, if it does.
@@ -393,8 +414,7 @@ fn summary(a: &Agent, question: Option<Question>) -> Value {
 fn sessions(r: &Request) -> Response {
     let list: Vec<Value> = agents::scan()
         .iter()
-        // Before an agent runs its hooks it has no state.
-        .map(|a| summary(a, if matches!(a.state.as_str(), "-" | "input") { trust::question(a) } else { None }))
+        .map(|a| summary(a, question(a)))
         .collect();
     unless_seen(r, json!({ "sessions": list }))
 }
@@ -451,6 +471,23 @@ fn answer_trust(r: &Request) -> Response {
     match trust::answer(instance, id, choice as usize) {
         Ok(()) => reply(200, json!({})),
         Err(why) => fail(409, &why),
+    }
+}
+
+fn push(app: &App, r: &Request) -> Response {
+    let Some(b) = body(r) else { return fail(400, "The request is not JSON.") };
+    let Some(endpoint) = b["endpoint"].as_str() else { return fail(400, "The request needs endpoint.") };
+    let done = match r.path.as_str() {
+        "/api/push/off" => app.push.remove(endpoint),
+        "/api/push/test" => app.push.test(endpoint, &app.name),
+        _ => {
+            let key = |k: &str| b["keys"][k].as_str().unwrap_or("");
+            app.push.add(endpoint, key("p256dh"), key("auth"), b["done"] == true)
+        }
+    };
+    match done {
+        Ok(()) => reply(200, json!({})),
+        Err(why) => fail(409, &format!("{why}")),
     }
 }
 

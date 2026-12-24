@@ -35,7 +35,10 @@
   <nav id="list-pane" aria-label="Sessions">
     <header>
       <h1>Sessions <span class="label">{{label}}</span></h1>
-      <button id="sign-out" class="quiet">Sign out</button>
+      <span>
+        <button id="alerts" class="quiet" aria-haspopup="dialog">Notify…</button>
+        <button id="sign-out" class="quiet">Sign out</button>
+      </span>
     </header>
     <div class="scroll">
       <div id="needs" hidden></div>
@@ -43,6 +46,18 @@
       <p id="empty" hidden>No agent sessions are running. Start one with <code>bud launch</code>.</p>
     </div>
   </nav>
+
+  <dialog id="alerting" aria-labelledby="alerting-title">
+    <h2 id="alerting-title">Notifications</h2>
+    <p id="alerting-about">This device is told when a session has waited for you for half a minute. The notification names the session, and nothing else.</p>
+    <label id="alerting-done-row"><input id="alerting-done" type="checkbox"> Also when a session finishes</label>
+    <p id="alerting-status" role="status"></p>
+    <div>
+      <button id="alerting-close">Close</button>
+      <button id="alerting-test">Send a test</button>
+      <button id="alerting-toggle" class="primary">Turn on</button>
+    </div>
+  </dialog>
 
   <section id="session-pane" aria-label="Session">
     <p id="nothing">Choose a session.</p>

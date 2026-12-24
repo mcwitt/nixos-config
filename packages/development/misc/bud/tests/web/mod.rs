@@ -52,6 +52,10 @@ impl Env {
         self.wait_for(|| !self.state(name).is_empty());
     }
 
+    fn set_state(&self, session: &str, state: &str) {
+        self.tmux(&["set", "-p", "-t", &self.pane_of(session), "@agent_state", state]);
+    }
+
     fn submitted(&self, session: &str) -> Vec<Value> {
         self.log(session, "submitted").lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
@@ -543,4 +547,151 @@ fn web_closes_and_resumes_a_session() {
     let start = Instant::now();
     assert_eq!(close(&dead, &seen["rev"]).0, 200);
     assert!(start.elapsed() < Duration::from_secs(3) && web.session("job").is_null());
+}
+
+type Requests = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
+
+/// A push service: it keeps each request, and answers with the status in `answer`.
+struct Service {
+    url: String,
+    answer: std::sync::Arc<AtomicUsize>,
+    got: Requests,
+}
+
+impl Service {
+    fn start() -> Service {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (answer, got) = (std::sync::Arc::new(AtomicUsize::new(201)), std::sync::Arc::default());
+        let service = Service { url, answer: answer.clone(), got };
+        let got = service.got.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut r = BufReader::new(stream.unwrap());
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") && r.read_line(&mut head).unwrap() > 0 {}
+                let length = head.to_ascii_lowercase().split("content-length: ").nth(1).and_then(|l| l.lines().next()?.parse().ok()).unwrap_or(0);
+                let mut body = vec![0; length];
+                r.read_exact(&mut body).unwrap();
+                got.lock().unwrap().push((head, body));
+                let status = answer.load(Ordering::SeqCst);
+                write!(r.get_mut(), "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            }
+        });
+        service
+    }
+
+    fn count(&self) -> usize {
+        self.got.lock().unwrap().len()
+    }
+}
+
+/// What a browser does with the body of a push message (RFC 8291).
+fn open_push(private: ring::agreement::EphemeralPrivateKey, public: &[u8], auth: &[u8], body: &[u8]) -> Value {
+    use ring::{aead, agreement, hmac};
+    let mac = |key: &[u8], data: &[u8]| hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), data).as_ref().to_vec();
+    let (salt, sender, mut data) = (&body[..16], &body[21..86], body[86..].to_vec());
+    let peer = agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, sender);
+    let shared = agreement::agree_ephemeral(private, &peer, |s| s.to_vec()).unwrap();
+    let secret = mac(&mac(auth, &shared), &[b"WebPush: info\0", public, sender, &[1]].concat());
+    let prk = mac(salt, &secret);
+    let key = mac(&prk, b"Content-Encoding: aes128gcm\0\x01");
+    let nonce = mac(&prk, b"Content-Encoding: nonce\0\x01");
+    let key = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_128_GCM, &key[..16]).unwrap());
+    let nonce = aead::Nonce::assume_unique_for_key(nonce[..12].try_into().unwrap());
+    let text = key.open_in_place(nonce, aead::Aad::empty(), &mut data).unwrap();
+    assert_eq!(text.last(), Some(&2));
+    serde_json::from_slice(&text[..text.len() - 1]).unwrap()
+}
+
+#[test]
+fn web_notifies_once_when_a_session_waits() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
+    use ring::{agreement, rand::SystemRandom, signature};
+    let mut env = Env::with_fakes();
+    let service = Service::start();
+    env.vars.push(("BUD_PUSH_SERVICE".into(), service.url.clone()));
+    env.vars.push(("BUD_NOTIFY_SECS".into(), "0.5".into()));
+    env.fake("before", "claude", &["FAKE_STATE=input"]);
+    env.fake("cl", "claude", &[]);
+    let args = ["--origin", "https://phone.example", "--label", "work"];
+    let web = env.web(&args);
+
+    let private = agreement::EphemeralPrivateKey::generate(&agreement::ECDH_P256, &SystemRandom::new()).unwrap();
+    let public = private.compute_public_key().unwrap().as_ref().to_vec();
+    let auth = [7u8; 16];
+    let device = |path: &str, done: bool| {
+        json!({"endpoint": format!("{}{path}", service.url), "keys": {"p256dh": B64.encode(&public), "auth": B64.encode(auth)}, "done": done})
+    };
+    let mut bad = device("/a", false);
+    bad["endpoint"] = json!("https://evil.example/a");
+    assert_eq!(web.post("push", bad).0, 409);
+    let mut bad = device("/a", false);
+    bad["keys"]["auth"] = json!("AAAA");
+    assert_eq!(web.post("push", bad).0, 409);
+    assert_eq!(web.post("push/test", device("/a", false)).0, 409);
+    assert_eq!(web.post("push", device("/a", false)).0, 200);
+    std::thread::sleep(Duration::from_millis(500));
+
+    // One notification for the wait, and none for the one that was there before.
+    env.set_state("cl", "working");
+    std::thread::sleep(Duration::from_millis(300));
+    env.set_state("cl", "input");
+    env.wait_for(|| service.count() == 1);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(service.count(), 1);
+    let (head, body) = service.got.lock().unwrap()[0].clone();
+    let note = open_push(private, &public, &auth, &body);
+    assert_eq!(note, json!({"title": "cl needs you", "body": "bud work", "instance": web.instance("cl"), "waits": true}));
+    assert!(head.starts_with("POST /a "), "{head}");
+    let lower = head.to_ascii_lowercase();
+    assert!(lower.contains("urgency: high") && lower.contains("content-encoding: aes128gcm"), "{head}");
+
+    // The service can check who sent it, with the key that the browser subscribed with.
+    let (jwt, sent_key) = head.split("vapid t=").nth(1).unwrap().lines().next().unwrap().split_once(", k=").unwrap();
+    let key = web.get("push").1["key"].as_str().unwrap().to_string();
+    assert_eq!(key, sent_key);
+    let (signed, signature) = jwt.rsplit_once('.').unwrap();
+    signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_FIXED, B64.decode(&key).unwrap())
+        .verify(signed.as_bytes(), &B64.decode(signature).unwrap())
+        .unwrap();
+    let claims: Value = serde_json::from_slice(&B64.decode(signed.split_once('.').unwrap().1).unwrap()).unwrap();
+    assert!(claims["aud"] == json!(service.url) && claims["sub"] == "https://phone.example", "{claims}");
+
+    // A finished turn is told only to a device that asked for it.
+    let quiet = service.count();
+    let turn = || {
+        env.set_state("cl", "working");
+        std::thread::sleep(Duration::from_millis(300));
+        env.set_state("cl", "done");
+    };
+    turn();
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(service.count(), quiet);
+    assert_eq!(web.post("push", device("/a", true)).0, 200);
+    turn();
+    env.wait_for(|| service.count() == quiet + 1);
+
+    // It survives a restart, and ends when the service says that the browser left.
+    drop(web);
+    let web = env.web(&args);
+    assert_eq!(web.post("push/test", device("/a", true)), (200, json!({})));
+    service.answer.store(500, Ordering::SeqCst);
+    let (status, why) = web.post("push/test", device("/a", true));
+    assert!(status == 409 && why["error"].as_str().unwrap().contains("500"), "{why}");
+    service.answer.store(410, Ordering::SeqCst);
+    assert_eq!(web.post("push/test", device("/a", true)).0, 409);
+    let saved = || std::fs::read_to_string(env.dir.join("state/web/push.json")).unwrap();
+    assert!(!saved().contains("/a"));
+
+    // Off, and a new token, each forget a device.
+    service.answer.store(201, Ordering::SeqCst);
+    web.post("push", device("/b", false));
+    assert!(saved().contains("/b"));
+    web.post("push/off", device("/b", false));
+    assert!(!saved().contains("/b"));
+    web.post("push", device("/c", false));
+    drop(web);
+    let web = env.web(&[&args[..], &["--new-token"]].concat());
+    assert_eq!(web.post("push/test", device("/c", false)).0, 409);
 }

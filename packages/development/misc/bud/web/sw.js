@@ -28,3 +28,34 @@ self.addEventListener("fetch", (e) => {
       .catch(() => caches.match(url.pathname).then((r) => r || Response.error())),
   );
 });
+
+// A notification from the server; the browser has decrypted it.
+self.addEventListener("push", (e) => {
+  let note = {};
+  try {
+    note = e.data.json();
+  } catch {
+    // Browsers require that something is shown for every push.
+  }
+  e.waitUntil(
+    self.registration.showNotification(note.title || "bud", {
+      body: note.body || "",
+      tag: note.instance || "bud",
+      renotify: true,
+      icon: "/icon-192.png",
+      data: { instance: note.instance || "", waits: !!note.waits },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const { instance } = e.notification.data;
+  const show = async () => {
+    const [page] = await self.clients.matchAll({ type: "window" });
+    if (!page) return self.clients.openWindow(instance ? "/#s=" + encodeURIComponent(instance) : "/");
+    if (instance) page.postMessage({ open: instance });
+    return page.focus();
+  };
+  e.waitUntil(show());
+});

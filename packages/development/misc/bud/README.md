@@ -82,6 +82,19 @@ The page sends the number of the choice. bud moves the selection to it, and
 presses Enter only while that choice is selected on the screen and the question
 is the one that the page showed. It cannot answer any other prompt.
 
+### Notifications
+
+*Notify…* turns them on for one browser. It is then told when a session has
+waited for you for half a minute, once for each wait, and, if you choose, when a
+turn finishes. A tap opens the session. The notification names the session and
+the server, and nothing else.
+
+- They need HTTPS or 127.0.0.1. On iOS, first add the page to the home screen, and turn them on in the app.
+- They come from the state that each harness reports to tmux as `@agent_state`, as in the status line, and from the folder question. pi reports no other wait. Without the harness hooks there is nothing else to tell.
+- They go through the push service of the browser's vendor (Google, Mozilla, Apple or Microsoft). It sees when one is sent, to which browser, and the address of `--origin`; the text is encrypted for the browser. bud sends nothing while no browser has them on.
+- They stop while `bud web` is stopped. A phone that is off gets them for up to four hours.
+- Signing out turns them off for that browser, and `--new-token` for all.
+
 ### Security
 
 Whoever has the token can read these screens and transcripts and give the
@@ -90,6 +103,7 @@ agents instructions, which amounts to running commands as you. Keep the link pri
 - `bud web --new-token` signs out every browser. Restart a running server for it to take effect.
 - The token is in `~/.local/state/bud/web/token`, readable only by you. When standard output is not a terminal, `bud web` does not print it.
 - Requests need the token in a header, a known `Host`, and the page's own origin. There is no endpoint for keys, commands or files, and none for approvals other than trust in a folder.
+- The browsers that want notifications are in `push.json` next to the token, and bud sends only to the known push services.
 - Requests are not logged. The browser caches only the page's own files. Drafts and messages in delivery are in its local storage until they are sent or you sign out.
 - Common token formats are replaced with `[redacted]`. This does not find every secret.
 

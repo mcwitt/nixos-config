@@ -115,6 +115,7 @@ nix store prefetch-file --json --hash-type sha256 "https://files.pythonhosted.or
 - A message sent to an idle session shows "Submitted". The composer is found by its prompt sign between two horizontal rules (`Adapter::composer`, `tmux::composer`); if that layout changes, every send is refused.
 - A draft typed at the desktop makes a send refuse. A placeholder must be dim, or it counts as a draft.
 - An agent started in a new folder shows its trust question on the page, and an answer there works. The wording and layout of each harness are in `src/trust.rs`; if they change, the page stops offering the answer.
+- With notifications on (*Notify…*), a permission prompt left alone for half a minute sends one. It needs the harness to report `input` in `@agent_state`.
 - History shows this conversation and only visible messages. Claude Code is found by `~/.claude/sessions/<pid>.json`, Codex by the rollout file that its process holds open; the parsers are in `src/history.rs`.
 
 ### Antigravity tmux state
