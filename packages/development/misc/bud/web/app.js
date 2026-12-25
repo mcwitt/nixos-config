@@ -460,10 +460,10 @@ $("revive").onclick = revive;
 // ------------------------------------------------------------- notifications
 
 const canAlert = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-// What this browser asked for: {endpoint, done}, or null.
+// What this browser asked for: {endpoint, done, hide}, or null.
 const alerts = () => store.get("alerts", null);
 
-async function subscribe(done) {
+async function subscribe({ done, hide }) {
   const { key } = await api("push");
   const bytes = Uint8Array.from(atob(key.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
   const { pushManager } = await navigator.serviceWorker.ready;
@@ -476,8 +476,8 @@ async function subscribe(done) {
   sub ||= await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
   const { endpoint, keys } = sub.toJSON();
   const old = alerts()?.endpoint;
-  await api("push", null, { endpoint, keys, done });
-  store.set("alerts", { endpoint, done });
+  await api("push", null, { endpoint, keys, done, hide });
+  store.set("alerts", { endpoint, done, hide });
   if (old && old !== endpoint) await api("push/off", null, { endpoint: old });
 }
 
@@ -494,7 +494,7 @@ async function unsubscribe() {
 async function renewAlerts() {
   const a = alerts();
   if (!a || !canAlert) return;
-  if (Notification.permission === "granted") await subscribe(a.done);
+  if (Notification.permission === "granted") await subscribe(a);
   else await unsubscribe();
 }
 
@@ -508,12 +508,12 @@ function drawAlerts(status) {
   $("alerting-toggle").textContent = on ? "Turn off" : "Turn on";
   $("alerting-toggle").classList.toggle("primary", !on);
   $("alerting-test").hidden = !on;
-  $("alerting-done-row").hidden = !canAlert || blocked;
+  $("alerting-choices").hidden = !canAlert || blocked;
 }
 
 // Runs one change at a time, and shows what became of it.
 async function changeAlerts(doing, f) {
-  const controls = ["toggle", "test", "done"].map((k) => $("alerting-" + k));
+  const controls = ["toggle", "test", "done", "hide"].map((k) => $("alerting-" + k));
   for (const c of controls) c.disabled = true;
   $("alerting-status").textContent = doing;
   let status;
@@ -527,8 +527,11 @@ async function changeAlerts(doing, f) {
   drawAlerts(status);
 }
 
+const alertChoices = () => ({ done: $("alerting-done").checked, hide: $("alerting-hide").checked });
+
 $("alerts").onclick = () => {
   $("alerting-done").checked = !!alerts()?.done;
+  $("alerting-hide").checked = !!alerts()?.hide;
   drawAlerts();
   $("alerting").showModal();
 };
@@ -538,11 +541,11 @@ $("alerting-toggle").onclick = () =>
     if (alerts()) return unsubscribe().then(() => "Off for this device.");
     // First, because it must follow the tap directly.
     if ((await Notification.requestPermission()) !== "granted") return "The browser did not allow notifications.";
-    await subscribe($("alerting-done").checked);
+    await subscribe(alertChoices());
     return "On for this device.";
   });
-$("alerting-done").onchange = () => {
-  if (alerts()) changeAlerts("Saving…", () => subscribe($("alerting-done").checked).then(() => "Saved."));
+$("alerting-choices").onchange = () => {
+  if (alerts()) changeAlerts("Saving…", () => subscribe(alertChoices()).then(() => "Saved."));
 };
 $("alerting-test").onclick = () =>
   changeAlerts("Sending…", () => api("push/test", null, { endpoint: alerts()?.endpoint }).then(() => "Sent. It should appear in a few seconds."));
@@ -553,8 +556,8 @@ async function tidyAlerts() {
   const waiting = new Set(sessions.filter((s) => s.state === "input").map((s) => s.instance));
   const reg = await navigator.serviceWorker.getRegistration();
   for (const n of (await reg?.getNotifications()) || []) {
-    const { instance, waits } = n.data || {};
-    if (instance && (instance === current?.instance || (waits && !waiting.has(instance)))) n.close();
+    const { instance, kind } = n.data || {};
+    if (instance && (instance === current?.instance || (kind === "waits" && !waiting.has(instance)))) n.close();
   }
 }
 

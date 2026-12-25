@@ -89,10 +89,20 @@ waited for you for half a minute, once for each wait, and, if you choose, when a
 turn finishes. A tap opens the session. The notification names the session and
 the server, and nothing else.
 
+A session can also send you a message:
+
+```bash
+bud send @user "The deploy failed its check. Roll back?"
+```
+
+The notification shows the text, up to 500 characters, unless *Hide the text of
+messages* is on. Success means that a push service took it, not that you saw it.
+Your answer is an ordinary message to the session.
+
 - They need HTTPS or 127.0.0.1. On iOS, first add the page to the home screen, and turn them on in the app.
 - They come from the state that each harness reports to tmux as `@agent_state`, as in the status line, and from the folder question. pi reports no other wait. Without the harness hooks there is nothing else to tell.
 - They go through the push service of the browser's vendor (Google, Mozilla, Apple or Microsoft). It sees when one is sent, to which browser, and the address of `--origin`; the text is encrypted for the browser. bud sends nothing while no browser has them on.
-- They stop while `bud web` is stopped. A phone that is off gets them for up to four hours.
+- While `bud web` is stopped only messages arrive. A phone that is off gets them for up to four hours.
 - Signing out turns them off for that browser, and `--new-token` for all.
 
 ### Security

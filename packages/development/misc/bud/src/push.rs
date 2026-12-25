@@ -30,31 +30,45 @@ pub struct Device {
     auth: String,
     /// Also tell it when a session finishes.
     done: bool,
+    /// Do not show what a session says, only that it said something.
+    #[serde(default)]
+    hide: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 struct Saved {
     /// Digest of the token that the devices signed in with. A new token signs them out.
     token: String,
+    /// Who sends, for the push service: the address of the server.
+    #[serde(default)]
+    subject: Option<String>,
     devices: Vec<Device>,
 }
 
 pub struct Push {
     key: EcdsaKeyPair,
     saved: Mutex<Saved>,
-    /// Who sends, for the push service: this server's address.
-    subject: Option<String>,
     /// Another service that is allowed, for tests.
     extra: Option<String>,
     http: ureq::Agent,
 }
 
+#[derive(Serialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// The session waits for the user.
+    Waits,
+    Done,
+    /// The session says something: the body.
+    Message,
+}
+
+#[derive(Serialize, Clone)]
 pub struct Note {
     pub title: String,
     pub body: String,
     pub instance: String,
-    /// The session waits for the user, as opposed to being finished.
-    pub waits: bool,
+    pub kind: Kind,
 }
 
 enum Outcome {
@@ -88,10 +102,17 @@ fn save(saved: &Saved) -> Result<()> {
 }
 
 impl Push {
+    /// The server names its `origins`; any other caller leaves them as they are.
     pub fn load(token: &str, origins: &[String]) -> Result<Push> {
         let token = B64.encode(digest::digest(&digest::SHA256, token.as_bytes()));
         let saved = std::fs::read_to_string(web::dir().join("push.json")).ok();
         let saved = saved.and_then(|t| serde_json::from_str::<Saved>(&t).ok()).filter(|s| s.token == token);
+        let mut saved = saved.unwrap_or(Saved { token, subject: None, devices: vec![] });
+        let subject = origins.iter().find(|o| o.starts_with("https://"));
+        if subject.is_some() && saved.subject.as_ref() != subject {
+            saved.subject = subject.cloned();
+            save(&saved)?;
+        }
         // ureq panics on HTTPS without this. It fails only if one is installed.
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http = ureq::Agent::config_builder()
@@ -103,8 +124,7 @@ impl Push {
             .build();
         Ok(Push {
             key: key()?,
-            saved: Mutex::new(saved.unwrap_or(Saved { token, devices: vec![] })),
-            subject: origins.iter().find(|o| o.starts_with("https://")).cloned(),
+            saved: Mutex::new(saved),
             extra: std::env::var("BUD_PUSH_SERVICE").ok(),
             http: http.into(),
         })
@@ -129,13 +149,13 @@ impl Push {
         save(&saved)
     }
 
-    pub fn add(&self, endpoint: &str, p256dh: &str, auth: &str, done: bool) -> Result<()> {
+    pub fn add(&self, endpoint: &str, p256dh: &str, auth: &str, done: bool, hide: bool) -> Result<()> {
         origin(endpoint, self.extra.as_deref()).context("bud does not know this browser's push service")?;
         let sizes = [p256dh, auth].map(|k| B64.decode(k).map_or(0, |k| k.len()));
         if sizes != [65, 16] {
             bail!("the browser's keys are not valid");
         }
-        let device = Device { endpoint: endpoint.into(), p256dh: p256dh.into(), auth: auth.into(), done };
+        let device = Device { endpoint: endpoint.into(), p256dh: p256dh.into(), auth: auth.into(), done, hide };
         self.change(|all| {
             all.retain(|d| d.endpoint != endpoint);
             if all.len() >= MAX_DEVICES {
@@ -153,7 +173,7 @@ impl Push {
     pub fn test(&self, endpoint: &str, app: &str) -> Result<()> {
         let device = self.saved().devices.iter().find(|d| d.endpoint == endpoint).cloned();
         let device = device.context("This browser is not subscribed. Turn notifications off and on.")?;
-        let note = Note { title: "Notifications work".into(), body: app.into(), instance: String::new(), waits: true };
+        let note = Note { title: "Notifications work".into(), body: app.into(), instance: String::new(), kind: Kind::Waits };
         match self.send(&device, &note) {
             Outcome::Sent => Ok(()),
             Outcome::Gone => {
@@ -164,9 +184,30 @@ impl Push {
         }
     }
 
+    /// Send to every device now, and count those that it was sent to. It leaves
+    /// ended subscriptions to the server, which owns the list.
+    pub fn tell(&self, note: &Note) -> Result<usize> {
+        let devices = self.saved().devices.clone();
+        if devices.is_empty() {
+            bail!("no device has notifications on; the user turns them on with Notify… on the `bud web` page");
+        }
+        let (mut sent, mut last) = (0, "the subscription ended".to_string());
+        for device in &devices {
+            match self.send(device, note) {
+                Outcome::Sent => sent += 1,
+                Outcome::Gone => {}
+                Outcome::Failed(why) => last = why,
+            }
+        }
+        if sent == 0 {
+            bail!("the push service did not take the message: {last}");
+        }
+        Ok(sent)
+    }
+
     /// Send to every device that wants it, without waiting for the result.
     pub fn announce(self: &Arc<Self>, note: Note) {
-        let devices: Vec<Device> = self.saved().devices.iter().filter(|d| note.waits || d.done).cloned().collect();
+        let devices: Vec<Device> = self.saved().devices.iter().filter(|d| note.kind != Kind::Done || d.done).cloned().collect();
         let note = Arc::new(note);
         for device in devices {
             let (push, note) = (self.clone(), note.clone());
@@ -187,25 +228,28 @@ impl Push {
     }
 
     fn send(&self, device: &Device, note: &Note) -> Outcome {
-        let text = json!({ "title": note.title, "body": note.body, "instance": note.instance, "waits": note.waits });
-        let request = || -> Result<_> { Ok((self.authorization(&device.endpoint)?, encrypt(device, text.to_string().as_bytes())?)) };
+        let mut note = note.clone();
+        if device.hide && note.kind == Kind::Message {
+            note.body = "sent you a message".into();
+        }
+        let request = || -> Result<_> { Ok((self.authorization(&device.endpoint)?, encrypt(device, &serde_json::to_vec(&note)?)?)) };
         let (authorization, body) = match request() {
             Ok(r) => r,
             Err(e) => return Outcome::Failed(e.to_string()),
         };
-        // A newer notification about a session replaces one that is not delivered yet.
-        let topic = &B64.encode(digest::digest(&digest::SHA256, note.instance.as_bytes()))[..24];
-        let sent = self
+        let mut post = self
             .http
             .post(&device.endpoint)
             .header("Authorization", authorization)
             .header("Content-Encoding", "aes128gcm")
             .header("Content-Type", "application/octet-stream")
             .header("TTL", KEEP_SECS.to_string())
-            .header("Urgency", if note.waits { "high" } else { "normal" })
-            .header("Topic", topic)
-            .send(&body[..]);
-        match sent.map(|r| r.status().as_u16()) {
+            .header("Urgency", if note.kind == Kind::Done { "normal" } else { "high" });
+        // A newer state of a session replaces one that is not delivered yet. Messages all arrive.
+        if note.kind != Kind::Message {
+            post = post.header("Topic", &B64.encode(digest::digest(&digest::SHA256, note.instance.as_bytes()))[..24]);
+        }
+        match post.send(&body[..]).map(|r| r.status().as_u16()) {
             Ok(200..=299) => Outcome::Sent,
             Ok(404 | 410) => Outcome::Gone,
             Ok(status) => Outcome::Failed(format!("HTTP {status}")),
@@ -217,7 +261,7 @@ impl Push {
     /// Proof to the push service that the sender is the one the browser subscribed to.
     fn authorization(&self, endpoint: &str) -> Result<String> {
         let mut claims = json!({ "aud": origin(endpoint, self.extra.as_deref()).context("unknown push service")?, "exp": crate::record::now() + 12 * 3600 });
-        if let Some(s) = &self.subject {
+        if let Some(s) = &self.saved().subject {
             claims["sub"] = json!(s);
         }
         let text = format!("{}.{}", B64.encode(r#"{"typ":"JWT","alg":"ES256"}"#), B64.encode(claims.to_string()));

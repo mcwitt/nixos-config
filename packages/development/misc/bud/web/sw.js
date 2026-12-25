@@ -37,13 +37,15 @@ self.addEventListener("push", (e) => {
   } catch {
     // Browsers require that something is shown for every push.
   }
+  // A newer state of a session replaces the last one. Messages stay.
+  const tag = note.kind === "message" ? "" : note.instance || "bud";
   e.waitUntil(
     self.registration.showNotification(note.title || "bud", {
       body: note.body || "",
-      tag: note.instance || "bud",
-      renotify: true,
+      tag,
+      renotify: !!tag,
       icon: "/icon-192.png",
-      data: { instance: note.instance || "", waits: !!note.waits },
+      data: { instance: note.instance || "", kind: note.kind },
     }),
   );
 });

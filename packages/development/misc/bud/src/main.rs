@@ -74,7 +74,7 @@ enum Cmd {
     },
     /// Paste a message into a session and submit it
     Send {
-        /// A session name, or `..` for this session's parent
+        /// A session name, `..` for this session's parent, or `@user` for a notification on the user's phone
         target: String,
         /// The message, or - to read it from standard input
         text: Option<String>,
@@ -654,6 +654,26 @@ fn wait_idle(name: &str, pane: &str) -> bool {
     }
 }
 
+/// Notify the browsers that have notifications on in `bud web`.
+fn tell_user(me: Option<String>, text: &str) -> Result<i32> {
+    // A push message holds 4 kB, and a phone shows a few lines.
+    const MAX: usize = 500;
+    let size = text.chars().count();
+    if size > MAX {
+        bail!("a notification holds {MAX} characters and this has {size}; say the rest in the session, which the notification opens");
+    }
+    let instance = agents::scan().into_iter().find(|a| Some(&a.name) == me.as_ref()).map(|a| a.instance);
+    let note = push::Note {
+        title: redact::redact(me.as_deref().unwrap_or("bud")),
+        body: redact::redact(text),
+        instance: instance.unwrap_or_default(),
+        kind: push::Kind::Message,
+    };
+    let devices = push::Push::load(&web::token(false)?, &[])?.tell(&note)?;
+    println!("sent {size} characters to the user, on {devices} device(s)");
+    Ok(0)
+}
+
 fn send(target: &str, text: Option<String>, file: Option<PathBuf>, force: bool) -> Result<i32> {
     let text = match (text, file) {
         (_, Some(f)) => read_text(&f.display().to_string())?,
@@ -666,6 +686,9 @@ fn send(target: &str, text: Option<String>, file: Option<PathBuf>, force: bool) 
     }
     let mut world = World::read();
     let me = caller(&mut world);
+    if target == "@user" {
+        return tell_user(me, &text);
+    }
     let name = resolve(target, &world, me.as_deref())?;
     let pane = require_pane(&world, &name)?;
     if !world.is_live(&name) {

@@ -49,8 +49,11 @@
 
   <dialog id="alerting" aria-labelledby="alerting-title">
     <h2 id="alerting-title">Notifications</h2>
-    <p id="alerting-about">This device is told when a session has waited for you for half a minute. The notification names the session, and nothing else.</p>
-    <label id="alerting-done-row"><input id="alerting-done" type="checkbox"> Also when a session finishes</label>
+    <p id="alerting-about">This device is told when a session has waited for you for half a minute. A session can also send you a message.</p>
+    <section id="alerting-choices">
+      <label><input id="alerting-done" type="checkbox"> Also when a session finishes</label>
+      <label><input id="alerting-hide" type="checkbox"> Hide the text of messages</label>
+    </section>
     <p id="alerting-status" role="status"></p>
     <div>
       <button id="alerting-close">Close</button>

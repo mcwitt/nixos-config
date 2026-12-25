@@ -133,7 +133,7 @@ pub fn private_file(path: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
-fn token(renew: bool) -> Result<String> {
+pub fn token(renew: bool) -> Result<String> {
     let path = dir().join("token");
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir())?;
     std::fs::set_permissions(dir(), std::fs::Permissions::from_mode(0o700))?;
@@ -482,7 +482,7 @@ fn push(app: &App, r: &Request) -> Response {
         "/api/push/test" => app.push.test(endpoint, &app.name),
         _ => {
             let key = |k: &str| b["keys"][k].as_str().unwrap_or("");
-            app.push.add(endpoint, key("p256dh"), key("auth"), b["done"] == true)
+            app.push.add(endpoint, key("p256dh"), key("auth"), b["done"] == true, b["hide"] == true)
         }
     };
     match done {

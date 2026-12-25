@@ -2,7 +2,7 @@
 //! one is due: once for each wait, and only if it lasts.
 
 use crate::agents;
-use crate::push::{Note, Push};
+use crate::push::{self, Note, Push};
 use crate::redact::redact;
 use crate::web;
 use std::collections::HashMap;
@@ -88,9 +88,8 @@ pub fn run(push: Arc<Push>, app: String) {
         let all: Vec<_> = agents.iter().map(|a| (a.instance.clone(), kind(a))).collect();
         for (instance, kind) in watch.step(Instant::now(), &all) {
             let Some(a) = agents.iter().find(|a| a.instance == instance) else { continue };
-            let waits = kind == Kind::Waits;
-            let title = format!("{} {}", redact(&a.name), if waits { "needs you" } else { "finished" });
-            push.announce(Note { title, body: app.clone(), instance, waits });
+            let (says, kind) = if kind == Kind::Waits { ("needs you", push::Kind::Waits) } else { ("finished", push::Kind::Done) };
+            push.announce(Note { title: format!("{} {says}", redact(&a.name)), body: app.clone(), instance, kind });
         }
     }
 }

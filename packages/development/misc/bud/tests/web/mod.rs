@@ -642,7 +642,7 @@ fn web_notifies_once_when_a_session_waits() {
     assert_eq!(service.count(), 1);
     let (head, body) = service.got.lock().unwrap()[0].clone();
     let note = open_push(private, &public, &auth, &body);
-    assert_eq!(note, json!({"title": "cl needs you", "body": "bud work", "instance": web.instance("cl"), "waits": true}));
+    assert_eq!(note, json!({"title": "cl needs you", "body": "bud work", "instance": web.instance("cl"), "kind": "waits"}));
     assert!(head.starts_with("POST /a "), "{head}");
     let lower = head.to_ascii_lowercase();
     assert!(lower.contains("urgency: high") && lower.contains("content-encoding: aes128gcm"), "{head}");
@@ -694,4 +694,54 @@ fn web_notifies_once_when_a_session_waits() {
     drop(web);
     let web = env.web(&[&args[..], &["--new-token"]].concat());
     assert_eq!(web.post("push/test", device("/c", false)).0, 409);
+}
+
+#[test]
+fn a_session_can_message_the_user() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
+    use ring::{agreement, rand::SystemRandom};
+    let mut env = Env::with_fakes();
+    let service = Service::start();
+    env.vars.push(("BUD_PUSH_SERVICE".into(), service.url.clone()));
+    env.fake("cl", "claude", &[]);
+    let web = env.web(&["--origin", "https://phone.example"]);
+    let send = |text: &str| {
+        let out = env.bud_in("cl", &["send", "@user", text]);
+        (out.status.success(), String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned())
+    };
+    let (sent, why) = send("hello");
+    assert!(!sent && why.contains("no device has notifications on"), "{why}");
+
+    let auth = [7u8; 16];
+    let mut keys = vec![];
+    for (path, hide) in [("/shows", false), ("/hides", true)] {
+        let private = agreement::EphemeralPrivateKey::generate(&agreement::ECDH_P256, &SystemRandom::new()).unwrap();
+        let public = private.compute_public_key().unwrap().as_ref().to_vec();
+        let device = json!({"p256dh": B64.encode(&public), "auth": B64.encode(auth)});
+        assert_eq!(web.post("push", json!({"endpoint": format!("{}{path}", service.url), "keys": device, "hide": hide})).0, 200);
+        keys.push((private, public));
+    }
+    let instance = web.instance("cl");
+    // It needs only what the server saved.
+    drop(web);
+    let (sent, why) = send(&"x".repeat(501));
+    assert!(!sent && why.contains("500 characters") && service.count() == 0, "{why}");
+    let (sent, why) = send(&format!("Roll back? ghp_{}", "a".repeat(36)));
+    assert!(sent && why.contains("2 device"), "{why}");
+    let got = service.got.lock().unwrap().clone();
+    assert_eq!(got.len(), 2);
+    for (((private, public), (head, body)), (path, text)) in
+        keys.into_iter().zip(got).zip([("/shows", "Roll back? ghp_[redacted]"), ("/hides", "sent you a message")])
+    {
+        assert!(head.starts_with(&format!("POST {path} ")) && !head.to_ascii_lowercase().contains("\ntopic:"), "{head}");
+        let claims = head.split("vapid t=").nth(1).unwrap().split('.').nth(1).unwrap();
+        let claims: Value = serde_json::from_slice(&B64.decode(claims).unwrap()).unwrap();
+        assert_eq!(claims["sub"], "https://phone.example");
+        let note = open_push(private, &public, &auth, &body);
+        assert_eq!(note, json!({"title": "cl", "body": text, "instance": instance, "kind": "message"}));
+    }
+
+    service.answer.store(500, Ordering::SeqCst);
+    let (sent, why) = send("hello");
+    assert!(!sent && why.contains("500"), "{why}");
 }
