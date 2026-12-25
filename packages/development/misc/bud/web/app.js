@@ -550,14 +550,16 @@ $("alerting-choices").onchange = () => {
 $("alerting-test").onclick = () =>
   changeAlerts("Sending…", () => api("push/test", null, { endpoint: alerts()?.endpoint }).then(() => "Sent. It should appear in a few seconds."));
 
-// Removes notifications about waits that are over, and about the session on screen.
+// Removes notifications about waits that are over, and about the state of the
+// session on screen. A message is only in its notification, so it stays.
 async function tidyAlerts() {
   if (!alerts() || !canAlert) return;
   const waiting = new Set(sessions.filter((s) => s.state === "input").map((s) => s.instance));
   const reg = await navigator.serviceWorker.getRegistration();
   for (const n of (await reg?.getNotifications()) || []) {
     const { instance, kind } = n.data || {};
-    if (instance && (instance === current?.instance || (kind === "waits" && !waiting.has(instance)))) n.close();
+    if (!instance || kind === "message") continue;
+    if (instance === current?.instance || (kind === "waits" && !waiting.has(instance))) n.close();
   }
 }
 
